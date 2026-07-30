@@ -1,0 +1,39 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual envs
+venv/
+.venv/
+env/
+
+# Data & generated
+vector_store/
+database/sessions.db
+*.db
+
+# Media (large binaries — host/stream separately, don't commit)
+*.mp4
+*.mov
+*.webm
+city_videos/
+frontend/videos/
+frontend/bgvideo.mp4
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.DS_Store
+
+# Logs
+*.log
+logs/

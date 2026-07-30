@@ -1,0 +1,191 @@
+{
+  "destination": "Tokyo",
+  "origin": "Mumbai",
+  "generated_at": "2026-04-01T00:00:00Z",
+  "source": "mock",
+  "places": [
+    {
+      "name": "Tokyo National Museum",
+      "category": "museum",
+      "area": "Shinjuku",
+      "lat": 0.0,
+      "lng": 0.0,
+      "description": "Flagship museum in Shinjuku.",
+      "est_cost_usd": 15.0,
+      "duration_hours": 2.0,
+      "xid": "mock_p1"
+    },
+    {
+      "name": "Asakusa Historic Quarter",
+      "category": "attraction",
+      "area": "Asakusa",
+      "lat": 0.0,
+      "lng": 0.0,
+      "description": "Old streets and landmarks in Asakusa.",
+      "est_cost_usd": 0.0,
+      "duration_hours": 1.5,
+      "xid": "mock_p2"
+    },
+    {
+      "name": "Shibuya Central Park",
+      "category": "park",
+      "area": "Shibuya",
+      "lat": 0.0,
+      "lng": 0.0,
+      "description": "Green space to unwind in Shibuya.",
+      "est_cost_usd": 0.0,
+      "duration_hours": 1.0,
+      "xid": "mock_p3"
+    }
+  ],
+  "restaurants": [
+    {
+      "name": "Shinjuku Kitchen",
+      "cuisine": "local",
+      "area": "Shinjuku",
+      "lat": 0.0,
+      "lng": 0.0,
+      "price_level": 2,
+      "est_cost_usd": 25.0,
+      "rating": 4.5,
+      "dietary_tags": [
+        "vegetarian"
+      ],
+      "fsq_id": "mock_r1"
+    },
+    {
+      "name": "Asakusa Bistro",
+      "cuisine": "international",
+      "area": "Asakusa",
+      "lat": 0.0,
+      "lng": 0.0,
+      "price_level": 3,
+      "est_cost_usd": 45.0,
+      "rating": 4.2,
+      "dietary_tags": [],
+      "fsq_id": "mock_r2"
+    }
+  ],
+  "hotels": [
+    {
+      "name": "Tokyo Central Hotel",
+      "area": "Shinjuku",
+      "price_per_night_usd": 120.0,
+      "stars": 4.0,
+      "rating": 8.6,
+      "lat": 0.0,
+      "lng": 0.0,
+      "hotel_id": "mock_h1"
+    },
+    {
+      "name": "Shibuya Boutique Stay",
+      "area": "Shibuya",
+      "price_per_night_usd": 95.0,
+      "stars": 3.0,
+      "rating": 8.1,
+      "lat": 0.0,
+      "lng": 0.0,
+      "hotel_id": "mock_h2"
+    }
+  ],
+  "flights": {
+    "origin": "Mumbai",
+    "destination": "Tokyo",
+    "origin_iata": "",
+    "destination_iata": "",
+    "currency": "usd",
+    "cheapest_price": 480.0,
+    "offers": [
+      {
+        "price": 480.0,
+        "airline": "Mock Air",
+        "depart_date": "2026-04-10",
+        "return_date": "2026-04-14",
+        "transfers": 0,
+        "flight_number": "MK101",
+        "deep_link": "https://example.com/flight"
+      }
+    ],
+    "note": "mock fares"
+  },
+  "events": [
+    {
+      "name": "Tokyo Food Festival",
+      "date": "2026-04-10",
+      "time": "18:00",
+      "venue": "Shinjuku Square",
+      "area": "Shinjuku",
+      "city": "Tokyo",
+      "category": "event",
+      "genre": "Food & Culture",
+      "price_min_usd": 0.0
+    }
+  ],
+  "weather": [
+    {
+      "day_number": 1,
+      "date": "2026-04-10",
+      "temp_max_c": 24.0,
+      "temp_min_c": 17.0,
+      "condition": "Partly cloudy",
+      "emoji": "⛅",
+      "precipitation_prob": 15,
+      "uv_index": 5.0,
+      "is_rainy": false,
+      "is_hot": false,
+      "planner_note": "Good conditions — ideal for outdoor exploration"
+    },
+    {
+      "day_number": 2,
+      "date": "2026-04-11",
+      "temp_max_c": 24.0,
+      "temp_min_c": 17.0,
+      "condition": "Partly cloudy",
+      "emoji": "⛅",
+      "precipitation_prob": 15,
+      "uv_index": 5.0,
+      "is_rainy": false,
+      "is_hot": false,
+      "planner_note": "Good conditions — ideal for outdoor exploration"
+    },
+    {
+      "day_number": 3,
+      "date": "2026-04-12",
+      "temp_max_c": 24.0,
+      "temp_min_c": 17.0,
+      "condition": "Light rain",
+      "emoji": "🌧️",
+      "precipitation_prob": 70,
+      "uv_index": 5.0,
+      "is_rainy": true,
+      "is_hot": false,
+      "planner_note": "Rain expected — prioritise indoor attractions"
+    },
+    {
+      "day_number": 4,
+      "date": "2026-04-13",
+      "temp_max_c": 24.0,
+      "temp_min_c": 17.0,
+      "condition": "Partly cloudy",
+      "emoji": "⛅",
+      "precipitation_prob": 15,
+      "uv_index": 5.0,
+      "is_rainy": false,
+      "is_hot": false,
+      "planner_note": "Good conditions — ideal for outdoor exploration"
+    }
+  ],
+  "budget": {
+    "currency": "USD",
+    "low": 930.0,
+    "mid": 1240.0,
+    "high": 1736.0,
+    "breakdown": {
+      "accommodation": 480.0,
+      "food": 160,
+      "activities": 120,
+      "flights": 480.0
+    }
+  },
+  "intel_md": "## Local vibes — Tokyo\n- Base yourself around **Shinjuku** for transit access.\n- **Asakusa** is best for an early-morning stroll before crowds.\n- Locals recommend street food near **Shinjuku** in the evening.\n"
+}

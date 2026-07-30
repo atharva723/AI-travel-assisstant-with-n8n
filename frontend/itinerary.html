@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Plan Your Journey — Snami Travel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/theme.css" />
+    <style>
+      /* ── Reset & base ─────────────────────────────────── */
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { height: 100%; overflow: hidden; }
+      body {
+        font-family: var(--font-sans);
+        background: var(--color-black);
+        color: var(--color-off-white);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* ── Shared header ────────────────────────────────── */
+      .app-header {
+        position: fixed;
+        top: 0; left: 0; right: 0;
+        z-index: 200;
+        padding: 1.125rem clamp(1.25rem, 4.2vw, 3.75rem);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: rgba(5,5,5,0.0);
+        backdrop-filter: none;
+        transition: background 0.6s ease, backdrop-filter 0.6s ease, border-color 0.6s ease;
+        border-bottom: 1px solid transparent;
+      }
+      .app-header.scrolled {
+        background: rgba(5,5,5,0.82);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border-color: rgba(191,167,122,0.1);
+      }
+      .back-link {
+        display: inline-flex; align-items: center; gap: 0.5rem;
+        font-family: var(--font-sans); font-size: 0.5625rem;
+        font-weight: 500; letter-spacing: 0.22em; text-transform: uppercase;
+        color: rgba(247,244,239,0.5); text-decoration: none;
+        transition: color 0.3s ease;
+      }
+      .back-link:hover { color: var(--color-sand); }
+      .back-link:hover svg { transform: translateX(-3px); }
+      .back-link svg { transition: transform 0.3s ease; }
+      .header-center {
+        position: absolute; left: 50%; transform: translateX(-50%);
+        font-family: var(--font-sans); font-size: clamp(1rem,1.8vw,1.35rem);
+        font-weight: 500; letter-spacing: 0.06em; text-transform: lowercase;
+        color: var(--color-off-white); text-decoration: none;
+      }
+      .header-actions { display: flex; align-items: center; gap: 1rem; }
+
+      /* ══════════════════════════════════════════════════
+         PHASE 1 — FORM SCREEN (fullscreen, centered)
+         ══════════════════════════════════════════════════ */
+      #form-phase {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--color-black);
+        transition: opacity 0.8s ease, transform 0.8s cubic-bezier(0.22,1,0.36,1);
+      }
+      #form-phase.exit {
+        opacity: 0;
+        transform: scale(0.97);
+        pointer-events: none;
+      }
+
+      /* Ambient glow behind form */
+      #form-phase::before {
+        content: '';
+        position: absolute;
+        top: 30%; left: 50%;
+        transform: translate(-50%,-50%);
+        width: 600px; height: 400px;
+        background: radial-gradient(ellipse, rgba(191,167,122,0.06) 0%, transparent 70%);
+        pointer-events: none;
+      }
+
+      .form-container {
+        position: relative;
+        width: 100%;
+        max-width: 680px;
+        padding: 0 clamp(1.25rem,5vw,2.5rem);
+        margin-top: 4rem; /* header clearance */
+      }
+
+      /* Title */
+      .form-eyebrow {
+        font-family: var(--font-sans);
+        font-size: 0.5625rem; font-weight: 500;
+        letter-spacing: 0.38em; text-transform: uppercase;
+        color: var(--color-sand); margin-bottom: 0.85rem;
+      }
+      .form-title {
+        font-family: var(--font-serif);
+        font-size: clamp(2.5rem, 6vw, 4rem);
+        font-weight: 400; letter-spacing: 0.02em;
+        text-transform: uppercase; line-height: 0.95;
+        color: var(--color-off-white);
+        margin-bottom: 2.5rem;
+      }
+      .form-title em { font-style: italic; font-weight: 300; }
+
+      /* Form grid */
+      .form-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+      }
+      .form-grid .span-2 { grid-column: 1 / -1; }
+
+      .field { display: flex; flex-direction: column; gap: 0.45rem; }
+      .field-label {
+        font-family: var(--font-sans); font-size: 0.5625rem;
+        font-weight: 500; letter-spacing: 0.28em; text-transform: uppercase;
+        color: rgba(191,167,122,0.7);
+      }
+      .field-input, .field-select {
+        background: rgba(247,244,239,0.04);
+        border: 1px solid rgba(247,244,239,0.1);
+        color: var(--color-off-white);
+        font-family: var(--font-sans); font-size: 0.9375rem; font-weight: 300;
+        padding: 0.85rem 1rem;
+        outline: none; appearance: none; -webkit-appearance: none;
+        transition: border-color 0.3s ease, background 0.3s ease;
+        border-radius: 0;
+        width: 100%;
+      }
+      .field-input::placeholder { color: rgba(247,244,239,0.2); }
+      .field-input:focus, .field-select:focus {
+        border-color: rgba(191,167,122,0.45);
+        background: rgba(247,244,239,0.06);
+      }
+      .field-select option { background: #111; }
+
+      /* Budget display */
+      .budget-header { display: flex; justify-content: space-between; align-items: baseline; }
+      .budget-value {
+        font-family: var(--font-serif); font-size: 1.35rem; font-weight: 400;
+        color: var(--color-sand);
+      }
+      input[type="range"] {
+        -webkit-appearance: none; appearance: none;
+        width: 100%; height: 1px;
+        background: rgba(247,244,239,0.12); outline: none; cursor: pointer;
+        margin-top: 0.6rem;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none; width: 14px; height: 14px;
+        border-radius: 50%; background: var(--color-sand); cursor: pointer;
+        transition: transform 0.2s ease;
+      }
+      input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.3); }
+
+      /* Tag pills */
+      .pill-group { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+      .pill {
+        font-family: var(--font-sans); font-size: 0.5625rem; font-weight: 500;
+        letter-spacing: 0.14em; text-transform: uppercase;
+        padding: 0.4rem 0.7rem;
+        border: 1px solid rgba(247,244,239,0.12);
+        color: rgba(247,244,239,0.4); background: none;
+        cursor: pointer;
+        transition: all 0.25s ease;
+      }
+      .pill:hover { border-color: rgba(191,167,122,0.3); color: rgba(247,244,239,0.65); }
+      .pill.on {
+        background: rgba(191,167,122,0.1);
+        border-color: rgba(191,167,122,0.45);
+        color: var(--color-sand);
+      }
+
+      /* Generate button */
+      .btn-gen {
+        width: 100%; margin-top: 0.5rem;
+        background: var(--color-sand); border: none; color: var(--color-black);
+        font-family: var(--font-sans); font-size: 0.625rem; font-weight: 600;
+        letter-spacing: 0.22em; text-transform: uppercase;
+        padding: 1.1rem; cursor: pointer;
+        display: flex; align-items: center; justify-content: center; gap: 0.65rem;
+        transition: background 0.35s ease, transform 0.35s cubic-bezier(0.22,1,0.36,1);
+      }
+      .btn-gen:hover { background: var(--color-sand-muted); }
+      .btn-gen:active { transform: scale(0.98); }
+      .btn-gen:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+      .btn-spinner {
+        width: 12px; height: 12px;
+        border: 1.5px solid rgba(5,5,5,0.25); border-top-color: var(--color-black);
+        border-radius: 50%; animation: spin 0.7s linear infinite; display: none;
+      }
+      .btn-gen.loading .btn-spinner { display: block; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      /* ══════════════════════════════════════════════════
+         PHASE 2 — RESULT SCREEN (fullscreen video bg)
+         ══════════════════════════════════════════════════ */
+      #result-phase {
+        position: fixed;
+        inset: 0;
+        z-index: 5;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 1s ease;
+        overflow-y: auto;
+        scroll-behavior: smooth;
+      }
+      #result-phase.active {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      /* Background video */
+      .bg-video-wrap {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+      }
+      .bg-video {
+        width: 100%; height: 100%;
+        object-fit: cover;
+        filter: brightness(0.55) saturate(1.1);
+        transition: filter 1s ease;
+      }
+      /* Layered gradient overlay — strong at top and bottom, lighter in middle */
+      .bg-overlay {
+        position: fixed; inset: 0; z-index: 1;
+        background:
+          linear-gradient(180deg,
+            rgba(5,5,5,0.72) 0%,
+            rgba(5,5,5,0.25) 30%,
+            rgba(5,5,5,0.18) 55%,
+            rgba(5,5,5,0.65) 85%,
+            rgba(5,5,5,0.92) 100%
+          );
+        pointer-events: none;
+      }
+
+      /* Scrollable content layer */
+      .result-content {
+        position: relative;
+        z-index: 10;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* ── Hero section ─────────────────────────────────── */
+      .result-hero {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 8rem clamp(1.25rem,4vw,3.75rem) 4rem;
+      }
+      .result-destination {
+        font-family: var(--font-serif);
+        font-size: clamp(3.5rem, 12vw, 8rem);
+        font-weight: 300; letter-spacing: 0.04em;
+        text-transform: uppercase; line-height: 0.9;
+        color: #fff;
+        text-shadow: 0 2px 40px rgba(0,0,0,0.4);
+        margin-bottom: 1rem;
+        animation: heroIn 1.2s cubic-bezier(0.22,1,0.36,1) both;
+        animation-delay: 0.2s;
+      }
+      .result-destination em { font-style: italic; font-weight: 300; }
+      @keyframes heroIn {
+        from { opacity:0; transform: translateY(30px); }
+        to   { opacity:1; transform: translateY(0); }
+      }
+      .result-dates {
+        font-family: var(--font-sans); font-size: 0.75rem; font-weight: 300;
+        letter-spacing: 0.35em; text-transform: uppercase;
+        color: rgba(247,244,239,0.6);
+        animation: heroIn 1s ease both; animation-delay: 0.5s;
+        margin-bottom: 2.5rem;
+      }
+
+      /* Pill stats row */
+      .result-stats {
+        display: flex; align-items: center; gap: 0;
+        animation: heroIn 1s ease both; animation-delay: 0.7s;
+        border: 1px solid rgba(255,255,255,0.15);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        background: rgba(5,5,5,0.35);
+      }
+      .stat-cell {
+        padding: 0.9rem 1.75rem;
+        display: flex; flex-direction: column; gap: 0.25rem;
+        border-right: 1px solid rgba(255,255,255,0.1);
+      }
+      .stat-cell:last-child { border-right: none; }
+      .stat-label {
+        font-family: var(--font-sans); font-size: 0.5rem; font-weight: 500;
+        letter-spacing: 0.28em; text-transform: uppercase;
+        color: rgba(247,244,239,0.4);
+      }
+      .stat-value {
+        font-family: var(--font-serif); font-size: 1.15rem; font-weight: 400;
+        color: var(--color-sand); line-height: 1;
+      }
+
+      /* Scroll cue */
+      .scroll-cue {
+        position: absolute; bottom: 2.5rem; left: 50%; transform: translateX(-50%);
+        display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+        animation: heroIn 1s ease both, scrollBob 2s ease-in-out infinite;
+        animation-delay: 1.2s, 1.2s;
+        color: rgba(247,244,239,0.4);
+        font-family: var(--font-sans); font-size: 0.5rem;
+        letter-spacing: 0.25em; text-transform: uppercase;
+      }
+      @keyframes scrollBob {
+        0%,100% { transform: translateX(-50%) translateY(0); }
+        50%      { transform: translateX(-50%) translateY(6px); }
+      }
+
+      /* ── Features grid ────────────────────────────────── */
+      .features-section {
+        padding: 0 clamp(1.25rem,6vw,5rem) 4rem;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 1px;
+        background: rgba(255,255,255,0.06);
+        max-width: 900px;
+        margin: 0 auto 5rem;
+        width: 100%;
+      }
+      @media(max-width:560px){ .features-section { grid-template-columns: 1fr; } }
+
+      .feature-cell {
+        background: rgba(5,5,5,0.45);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        padding: 1.5rem 1.75rem;
+        display: flex; align-items: flex-start; gap: 1rem;
+        transition: background 0.3s ease;
+      }
+      .feature-cell:hover { background: rgba(5,5,5,0.6); }
+      .feature-check {
+        flex-shrink: 0; margin-top: 3px;
+        width: 16px; height: 16px;
+        border: 1px solid rgba(191,167,122,0.5);
+        border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        color: var(--color-sand);
+      }
+      .feature-check svg { width: 8px; height: 8px; }
+      .feature-title {
+        font-family: var(--font-sans); font-size: 0.8125rem; font-weight: 500;
+        color: var(--color-off-white); margin-bottom: 0.2rem;
+      }
+      .feature-sub {
+        font-family: var(--font-sans); font-size: 0.75rem; font-weight: 300;
+        color: rgba(247,244,239,0.4); line-height: 1.5;
+      }
+
+      /* ── Agent log ─────────────────────────────────────── */
+      .agent-section {
+        padding: 0 clamp(1.25rem,6vw,5rem) 3rem;
+        max-width: 860px; margin: 0 auto; width: 100%;
+      }
+      .agent-log-box {
+        border: 1px solid rgba(255,255,255,0.08);
+        background: rgba(5,5,5,0.5);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        padding: 1.5rem 1.75rem;
+      }
+      .agent-log-title {
+        font-family: var(--font-sans); font-size: 0.5rem; font-weight: 500;
+        letter-spacing: 0.3em; text-transform: uppercase;
+        color: rgba(191,167,122,0.6); margin-bottom: 1rem;
+        display: flex; align-items: center; gap: 0.6rem;
+      }
+      .agent-pulse {
+        width: 6px; height: 6px; border-radius: 50%; background: var(--color-sand);
+        animation: pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes pulse { 0%,100%{opacity:0.3;transform:scale(0.85)} 50%{opacity:1;transform:scale(1)} }
+      .agent-log-entry {
+        font-family: var(--font-sans); font-size: 0.8125rem; font-weight: 300;
+        color: rgba(247,244,239,0.35); line-height: 1.6;
+        padding: 0.3rem 0 0.3rem 1rem;
+        border-left: 1px solid rgba(191,167,122,0.15);
+        transition: color 0.3s ease;
+      }
+      .agent-log-entry.current { color: rgba(247,244,239,0.75); border-left-color: rgba(191,167,122,0.5); }
+
+      /* ── Itinerary section ────────────────────────────── */
+      .itin-section {
+        padding: 0 clamp(1.25rem,6vw,5rem) 6rem;
+        max-width: 1100px; margin: 0 auto; width: 100%;
+      }
+      .itin-section-title {
+        font-family: var(--font-serif);
+        font-size: clamp(1.5rem,4vw,2.5rem);
+        font-weight: 300; letter-spacing: 0.06em; text-transform: uppercase;
+        color: rgba(247,244,239,0.85); margin-bottom: 2rem;
+        display: flex; align-items: baseline; gap: 1rem;
+      }
+      .itin-section-title span {
+        font-family: var(--font-sans); font-size: 0.5625rem; font-weight: 400;
+        letter-spacing: 0.2em; text-transform: uppercase;
+        color: var(--color-sand); opacity: 0.8;
+      }
+
+      /* Day cards — glassmorphism over video */
+      .day-card {
+        border: 1px solid rgba(255,255,255,0.08);
+        background: rgba(5,5,5,0.48);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        margin-bottom: 1px;
+        transition: background 0.3s ease;
+        animation: cardSlide 0.6s cubic-bezier(0.22,1,0.36,1) both;
+      }
+      .day-card:hover { background: rgba(5,5,5,0.58); }
+      @keyframes cardSlide {
+        from { opacity:0; transform:translateY(20px); }
+        to   { opacity:1; transform:translateY(0); }
+      }
+
+      .day-header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 1rem;
+        padding: 1.35rem 1.75rem;
+        cursor: pointer;
+        align-items: center;
+      }
+      .day-num {
+        font-family: var(--font-sans); font-size: 0.5rem; font-weight: 500;
+        letter-spacing: 0.3em; text-transform: uppercase; color: var(--color-sand);
+        margin-bottom: 0.3rem;
+      }
+      .day-theme {
+        font-family: var(--font-serif); font-size: 1.15rem; font-weight: 400;
+        color: var(--color-off-white); letter-spacing: 0.02em;
+      }
+      .day-right {
+        display: flex; align-items: center; gap: 1.25rem; flex-shrink: 0;
+      }
+      .day-weather {
+        font-family: var(--font-sans); font-size: 0.8rem; font-weight: 300;
+        color: rgba(247,244,239,0.45);
+        display: flex; align-items: center; gap: 0.35rem;
+      }
+      .day-cost {
+        font-family: var(--font-serif); font-size: 1rem; color: var(--color-sand);
+      }
+      .day-chevron {
+        color: rgba(247,244,239,0.2);
+        transition: transform 0.4s cubic-bezier(0.22,1,0.36,1);
+      }
+      .day-card.open .day-chevron { transform: rotate(180deg); }
+
+      /* Day body */
+      .day-body { display: none; }
+      .day-card.open .day-body { display: block; }
+
+      /* Timeline rows */
+      .timeline {
+        border-top: 1px solid rgba(255,255,255,0.06);
+        padding: 0.5rem 0;
+      }
+      .t-row {
+        display: grid;
+        grid-template-columns: 4.5rem 1.5rem 1fr auto;
+        gap: 0 0.85rem;
+        padding: 0.85rem 1.75rem;
+        align-items: start;
+        transition: background 0.2s ease;
+      }
+      .t-row:hover { background: rgba(255,255,255,0.02); }
+      .t-time {
+        font-family: var(--font-sans); font-size: 0.6875rem; font-weight: 400;
+        color: rgba(191,167,122,0.55); text-align: right; padding-top: 2px;
+      }
+      .t-dot-col { display: flex; flex-direction: column; align-items: center; padding-top: 6px; }
+      .t-dot {
+        width: 6px; height: 6px; border-radius: 50%;
+        background: rgba(191,167,122,0.4); flex-shrink: 0;
+      }
+      .t-dot.food { background: rgba(191,167,122,0.6); }
+      .t-dot.accom { background: rgba(167,191,122,0.5); }
+      .t-line {
+        flex: 1; width: 1px; background: rgba(255,255,255,0.06); margin-top: 4px;
+      }
+      .t-title {
+        font-family: var(--font-sans); font-size: 0.875rem; font-weight: 400;
+        color: rgba(247,244,239,0.9); line-height: 1.3; margin-bottom: 0.15rem;
+      }
+      .t-desc {
+        font-family: var(--font-sans); font-size: 0.75rem; font-weight: 300;
+        color: rgba(247,244,239,0.35); line-height: 1.5;
+      }
+      .t-loc {
+        display: flex; align-items: center; gap: 0.2rem; margin-top: 0.2rem;
+        font-size: 0.6875rem; color: rgba(191,167,122,0.45);
+      }
+      .t-cost {
+        font-family: var(--font-serif); font-size: 0.875rem;
+        color: rgba(247,244,239,0.28); white-space: nowrap; padding-top: 2px;
+      }
+      .t-cost.free { font-family: var(--font-sans); font-size: 0.5625rem; letter-spacing:0.1em; text-transform:uppercase; color:rgba(191,167,122,0.4); }
+
+      /* Accommodation strip */
+      .accom-strip {
+        border-top: 1px solid rgba(191,167,122,0.1);
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 0.9rem 1.75rem;
+        background: rgba(191,167,122,0.04);
+      }
+      .accom-label {
+        font-family: var(--font-sans); font-size: 0.5rem; letter-spacing:0.22em;
+        text-transform: uppercase; color: rgba(191,167,122,0.5); margin-bottom:0.15rem;
+      }
+      .accom-name { font-family:var(--font-sans); font-size:0.8125rem; font-weight:300; color:rgba(247,244,239,0.65); }
+      .accom-rate { font-family:var(--font-serif); font-size:1rem; color:var(--color-sand); }
+
+      /* ── Cost breakdown bar ───────────────────────────── */
+      .cost-bar {
+        max-width: 860px; margin: 0 auto 3rem;
+        padding: 0 clamp(1.25rem,6vw,5rem);
+        width: 100%;
+      }
+      .cost-bar-inner {
+        display: grid; grid-template-columns: repeat(4,1fr); gap: 1px;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid rgba(255,255,255,0.06);
+      }
+      @media(max-width:500px){ .cost-bar-inner { grid-template-columns:repeat(2,1fr); } }
+      .cost-cell-v {
+        background: rgba(5,5,5,0.5); backdrop-filter:blur(14px);
+        -webkit-backdrop-filter:blur(14px);
+        padding: 1.1rem 1.35rem;
+      }
+      .ccv-label { font-family:var(--font-sans); font-size:0.5rem; font-weight:500; letter-spacing:0.25em; text-transform:uppercase; color:rgba(247,244,239,0.3); margin-bottom:0.35rem; }
+      .ccv-val { font-family:var(--font-serif); font-size:1.4rem; font-weight:400; color:var(--color-off-white); line-height:1; }
+      .ccv-val.accent { color:var(--color-sand); }
+
+      /* ── Footer actions ───────────────────────────────── */
+      .result-footer {
+        display: flex; align-items: center; justify-content: center; gap: 1rem;
+        padding: 2rem clamp(1.25rem,6vw,5rem) 5rem;
+      }
+      .btn-action {
+        display: inline-flex; align-items: center; gap: 0.6rem;
+        padding: 0.85rem 1.75rem;
+        border: 1px solid rgba(247,244,239,0.15);
+        background: rgba(5,5,5,0.5); backdrop-filter:blur(12px);
+        color: rgba(247,244,239,0.65);
+        font-family: var(--font-sans); font-size:0.5625rem; font-weight:500;
+        letter-spacing:0.2em; text-transform:uppercase;
+        cursor:pointer; text-decoration:none;
+        transition: all 0.3s ease;
+      }
+      .btn-action:hover { border-color:rgba(191,167,122,0.4); color:var(--color-sand); background:rgba(5,5,5,0.7); }
+      .btn-action.primary { background:var(--color-sand); border-color:var(--color-sand); color:var(--color-black); }
+      .btn-action.primary:hover { background:var(--color-sand-muted); border-color:var(--color-sand-muted); }
+
+      /* ── Violations ───────────────────────────────────── */
+      .violations-note {
+        max-width:860px; margin:0 auto 1.5rem;
+        padding: 0 clamp(1.25rem,6vw,5rem);
+        width:100%;
+      }
+      .violations-inner {
+        padding:1rem 1.35rem;
+        background:rgba(220,80,50,0.07);
+        border:1px solid rgba(220,80,50,0.2);
+        font-family:var(--font-sans); font-size:0.8125rem; font-weight:300;
+        color:rgba(220,160,140,0.8); line-height:1.6;
+      }
+
+      /* ── Scrollbar ────────────────────────────────────── */
+      ::-webkit-scrollbar { width:3px; }
+      ::-webkit-scrollbar-track { background:transparent; }
+      ::-webkit-scrollbar-thumb { background:rgba(191,167,122,0.2); }
+
+      /* ── Toast ────────────────────────────────────────── */
+      .toast {
+        position:fixed; bottom:2rem; left:50%;
+        transform:translateX(-50%) translateY(60px);
+        background:var(--color-off-white); color:var(--color-black);
+        font-family:var(--font-sans); font-size:0.8125rem; font-weight:400;
+        padding:0.75rem 1.5rem;
+        z-index:999; opacity:0; pointer-events:none;
+        transition: transform 0.4s cubic-bezier(0.22,1,0.36,1), opacity 0.3s ease;
+      }
+      .toast.show { transform:translateX(-50%) translateY(0); opacity:1; }
+    </style>
+  </head>
+  <body>
+
+    <!-- ── Shared header ─────────────────────────────── -->
+    <header class="app-header" id="app-header" role="banner">
+      <a href="index.html" class="back-link">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        Back
+      </a>
+      <a href="index.html" class="header-center">snami</a>
+      <div class="header-actions">
+        <a href="chat.html" class="back-link" style="transform:none; gap:0.45rem;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Concierge
+        </a>
+      </div>
+    </header>
+
+    <!-- ══════════════════════════════════════════════════
+         PHASE 1 — Form
+         ══════════════════════════════════════════════════ -->
+    <div id="form-phase">
+      <div class="form-container">
+        <p class="form-eyebrow">Journey Builder</p>
+        <h1 class="form-title">Define Your<br><em>Journey</em></h1>
+
+        <div class="form-grid">
+
+          <!-- Destination -->
+          <div class="field span-2">
+            <label class="field-label" for="destination">Destination</label>
+            <input id="destination" class="field-input" type="text" placeholder="Bangkok, Tokyo, Paris…" autocomplete="off" />
+          </div>
+
+          <!-- Dates -->
+          <div class="field">
+            <label class="field-label" for="start-date">Departure</label>
+            <input id="start-date" class="field-input" type="date" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="end-date">Return</label>
+            <input id="end-date" class="field-input" type="date" />
+          </div>
+
+          <!-- Travelers + pace -->
+          <div class="field">
+            <label class="field-label" for="travelers">Travellers</label>
+            <select id="travelers" class="field-select">
+              <option value="1">1 — Solo</option>
+              <option value="2">2 — Couple</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5+</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label">Pace</label>
+            <div class="pill-group" id="pace-group" style="margin-top:0.35rem;">
+              <button class="pill" data-v="relaxed">Relaxed</button>
+              <button class="pill on" data-v="moderate">Moderate</button>
+              <button class="pill" data-v="packed">Packed</button>
+            </div>
+          </div>
+
+          <!-- Budget -->
+          <div class="field span-2">
+            <div class="budget-header">
+              <label class="field-label" for="budget">Total Budget</label>
+              <span class="budget-value" id="budget-display">$2,000</span>
+            </div>
+            <input id="budget" type="range" min="200" max="20000" step="100" value="2000" />
+          </div>
+
+          <!-- Style -->
+          <div class="field span-2">
+            <label class="field-label">Interests</label>
+            <div class="pill-group" id="style-group" style="margin-top:0.35rem;">
+              <button class="pill" data-v="culture">Culture</button>
+              <button class="pill on" data-v="food">Food</button>
+              <button class="pill" data-v="adventure">Adventure</button>
+              <button class="pill" data-v="nature">Nature</button>
+              <button class="pill" data-v="luxury">Luxury</button>
+              <button class="pill" data-v="shopping">Shopping</button>
+              <button class="pill" data-v="wellness">Wellness</button>
+            </div>
+          </div>
+
+          <!-- Dietary -->
+          <div class="field span-2">
+            <label class="field-label">Dietary</label>
+            <div class="pill-group" id="dietary-group" style="margin-top:0.35rem;">
+              <button class="pill" data-v="vegetarian">Vegetarian</button>
+              <button class="pill" data-v="vegan">Vegan</button>
+              <button class="pill" data-v="halal">Halal</button>
+              <button class="pill" data-v="gluten-free">Gluten-Free</button>
+              <button class="pill" data-v="kosher">Kosher</button>
+            </div>
+          </div>
+
+          <!-- Generate -->
+          <button class="btn-gen span-2" id="btn-gen">
+            <div class="btn-spinner"></div>
+            <span id="btn-label">Generate Itinerary</span>
+          </button>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════
+         PHASE 2 — Result (full-screen video bg)
+         ══════════════════════════════════════════════════ -->
+    <div id="result-phase">
+
+      <!-- Background video -->
+      <div class="bg-video-wrap">
+        <video id="bg-video" class="bg-video" autoplay muted loop playsinline>
+          <!-- src injected by JS based on destination -->
+        </video>
+      </div>
+      <div class="bg-overlay"></div>
+
+      <!-- Scrollable content -->
+      <div class="result-content">
+
+        <!-- Hero -->
+        <section class="result-hero" id="result-hero">
+          <p class="result-dates" id="result-dates"></p>
+          <h1 class="result-destination" id="result-dest"></h1>
+          <div class="result-stats" id="result-stats"></div>
+          <div class="scroll-cue" id="scroll-cue">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            Scroll to explore
+          </div>
+        </section>
+
+        <!-- Agent log -->
+        <div class="agent-section" id="agent-section" style="display:none;">
+          <div class="agent-log-box">
+            <div class="agent-log-title">
+              <span class="agent-pulse" id="agent-pulse"></span>
+              Crafting your journey
+            </div>
+            <div id="agent-entries"></div>
+          </div>
+        </div>
+
+        <!-- Features grid (key highlights) -->
+        <div class="features-section" id="features-grid" style="display:none;"></div>
+
+        <!-- Cost bar -->
+        <div class="cost-bar" id="cost-bar" style="display:none;">
+          <div class="cost-bar-inner" id="cost-bar-inner"></div>
+        </div>
+
+        <!-- Violations -->
+        <div class="violations-note" id="violations-note" style="display:none;">
+          <div class="violations-inner" id="violations-inner"></div>
+        </div>
+
+        <!-- Itinerary -->
+        <div class="itin-section" id="itin-section" style="display:none;">
+          <h2 class="itin-section-title">
+            Your Itinerary
+            <span id="itin-day-count"></span>
+          </h2>
+          <div id="day-cards"></div>
+        </div>
+
+        <!-- Footer actions -->
+        <div class="result-footer" id="result-footer" style="display:none;">
+          <button class="btn-action" id="btn-replan">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.96"/></svg>
+            New Journey
+          </button>
+          <button class="btn-action primary" id="btn-export">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Export Itinerary
+          </button>
+        </div>
+
+      </div><!-- /result-content -->
+    </div><!-- /result-phase -->
+
+    <div class="toast" id="toast"></div>
+
+    <script src="js/api.js"></script>
+    <script src="js/itinerary.js"></script>
+  </body>
+</html>

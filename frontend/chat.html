@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Concierge — Snami Travel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/theme.css" />
+    <link rel="stylesheet" href="css/app.css" />
+    <style>
+      html, body { height: 100%; overflow: hidden; }
+      body { display: flex; flex-direction: column; }
+      .chat-page-inner {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        max-width: 860px;
+        margin: 0 auto;
+        width: 100%;
+        padding: 0 var(--header-pad-x);
+      }
+      .chat-thread-scroll {
+        flex: 1;
+        overflow-y: auto;
+        padding: 2rem 0 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 2rem;
+        scroll-behavior: smooth;
+      }
+    </style>
+  </head>
+  <body class="app-page">
+
+    <!-- Header -->
+    <header class="app-header" role="banner">
+      <a href="index.html" class="back-link">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6"/>
+        </svg>
+        Back
+      </a>
+
+      <a href="index.html" class="brand-lockup" style="position:absolute;left:50%;transform:translateX(-50%);">
+        <span class="brand-wordmark">snami</span>
+      </a>
+
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <button
+          id="btn-clear"
+          type="button"
+          style="background:none;border:none;cursor:pointer;padding:0.35rem;color:rgba(247,244,239,0.3);transition:color 0.3s ease;"
+          title="Clear conversation"
+          onmouseover="this.style.color='rgba(247,244,239,0.7)'"
+          onmouseout="this.style.color='rgba(247,244,239,0.3)'"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/>
+          </svg>
+        </button>
+        <a href="itinerary.html" class="btn-request" style="font-size:0.5rem;letter-spacing:0.12em;">Plan Trip</a>
+      </div>
+    </header>
+
+    <!-- Page inner -->
+    <div class="chat-page-inner">
+
+      <!-- Intro (hidden once conversation starts) -->
+      <div class="chat-intro" id="chat-intro">
+        <span class="section-label">AI Concierge</span>
+        <h1 class="chat-intro-title">Your Travel<br><em>Confidant</em></h1>
+        <p class="chat-intro-sub">Ask anything. Destinations, itineraries, budgets, hidden gems.</p>
+      </div>
+
+      <!-- Starter prompts (hidden once conversation starts) -->
+      <div class="starters" id="starters">
+        <button class="starter-btn" data-prompt="Plan a 5-day trip to Tokyo under $2,000 — I love street food and culture">
+          <span class="starter-icon">🗼</span>
+          5 days in Tokyo, $2,000 budget
+        </button>
+        <button class="starter-btn" data-prompt="What are the best neighbourhoods to stay in Paris for a first-time visitor?">
+          <span class="starter-icon">🥐</span>
+          Where to stay in Paris
+        </button>
+        <button class="starter-btn" data-prompt="I'm vegetarian and want a 7-day food-focused trip to Bangkok. What should I eat?">
+          <span class="starter-icon">🌶️</span>
+          Vegetarian Bangkok, 7 days
+        </button>
+        <button class="starter-btn" data-prompt="Plan a romantic 4-day London itinerary for a couple who love theatre and fine dining">
+          <span class="starter-icon">🎭</span>
+          Romantic London for two
+        </button>
+        <button class="starter-btn" data-prompt="What's the best time of year to visit Japan for cherry blossoms and how should I plan the trip?">
+          <span class="starter-icon">🌸</span>
+          Japan cherry blossom timing
+        </button>
+        <button class="starter-btn" data-prompt="Give me a 3-day Singapore itinerary focused on hawker food, gardens, and architecture">
+          <span class="starter-icon">🦁</span>
+          Singapore in 3 days
+        </button>
+      </div>
+
+      <!-- Message thread -->
+      <div class="chat-thread-scroll" id="thread"></div>
+
+      <!-- Input bar -->
+      <div class="chat-input-bar">
+        <div class="chat-input-wrap">
+          <textarea
+            id="chat-input"
+            class="chat-input"
+            placeholder="Where would you like to travel?"
+            rows="1"
+            autocomplete="off"
+            spellcheck="true"
+          ></textarea>
+          <button id="chat-send" class="chat-send-btn" aria-label="Send message">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+          </button>
+        </div>
+        <div class="session-strip">
+          <span class="session-id-label" id="session-label">—</span>
+          <span class="session-profile-chip" id="profile-chip" style="display:none;">
+            <span class="session-profile-dot"></span>
+            <span id="profile-chip-text"></span>
+          </span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <script src="js/api.js"></script>
+    <script src="js/chat.js"></script>
+  </body>
+</html>

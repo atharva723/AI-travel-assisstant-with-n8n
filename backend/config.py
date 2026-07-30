@@ -1,0 +1,182 @@
+"""
+backend/config.py
+─────────────────
+Centralised settings loaded from environment variables / .env file.
+All phases read from this single source of truth.
+
+Usage:
+    from backend.config import get_settings
+    settings = get_settings()
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from functools import lru_cache
+from typing import Literal
+
+import structlog
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# ── Settings ──────────────────────────────────────────────────────────────────
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ── Application ───────────────────────────────────────────────────────────
+    app_name: str = "AI Travel Planner"
+    app_version: str = "0.1.0"
+    environment: Literal["development", "staging", "production"] = "development"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    backend_url: str = "http://localhost:8000"
+    frontend_url: str = "http://localhost:8501"
+
+    # ── Ollama / LLM ──────────────────────────────────────────────────────────
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.2"
+    ollama_embed_model: str = "nomic-embed-text"
+    ollama_timeout: int = Field(default=120, description="Seconds to wait for Ollama response")
+    llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    llm_max_tokens: int = Field(default=2048, ge=64)
+
+    # ── Cache (in-memory TTL) ─────────────────────────────────────────────────
+    cache_ttl_default: int = Field(default=3600, description="Default cache TTL in seconds")
+
+    # ── Free External APIs (no key required) ──────────────────────────────────
+    open_meteo_url: str = "https://api.open-meteo.com/v1"
+    frankfurter_url: str = "https://api.frankfurter.app"
+
+    # ── External APIs (free keys — set in .env; empty = tool degrades gracefully) ──
+    ticketmaster_api_key: str = Field(default="", description="https://developer.ticketmaster.com")
+    ticketmaster_url: str = "https://app.ticketmaster.com/discovery/v2"
+
+    # Places / attractions — OpenTripMap (https://opentripmap.io/product)
+    opentripmap_api_key: str = Field(default="", description="https://opentripmap.io/product")
+    opentripmap_url: str = "https://api.opentripmap.com/0.1/en"
+
+    # Restaurants — Geoapify Places / OpenStreetMap (https://www.geoapify.com)
+    geoapify_api_key: str = Field(default="", description="https://www.geoapify.com")
+
+    # Flights + Hotels — Travelpayouts / Aviasales / Hotellook (https://www.travelpayouts.com)
+    travelpayouts_token: str = Field(default="", description="https://www.travelpayouts.com")
+    travelpayouts_marker: str = Field(default="", description="Travelpayouts partner marker id")
+    travelpayouts_url: str = "https://api.travelpayouts.com"
+
+    # ── n8n Tool Orchestration Gateway ────────────────────────────────────────
+    # Single webhook that fans out to flights/hotels/places/scraper/weather/FX and
+    # returns consolidated travel intel. When disabled/unset, the itinerary pipeline
+    # falls back to the in-process worker tools automatically.
+    n8n_travel_webhook_url: str = Field(default="", description="n8n webhook URL for get_dynamic_travel_intel")
+    n8n_enabled: bool = Field(default=False, description="Route itinerary intel through n8n when true and URL set")
+    n8n_timeout_s: float = Field(default=45.0, ge=1.0, description="Per-request timeout for the n8n webhook")
+    n8n_max_retries: int = Field(default=3, ge=1, le=6, description="Max attempts for the n8n webhook call")
+
+    # ── Vector Store (Phase 2) ────────────────────────────────────────────────
+    faiss_index_path: str = "vector_store/travel.index"
+    faiss_metadata_path: str = "vector_store/metadata.json"
+    chunk_size: int = 500
+    chunk_overlap: int = 50
+    retrieval_top_k: int = 5
+    rerank_top_k: int = 3
+
+    # ── Database (Phase 4) ────────────────────────────────────────────────────
+    db_path: str = "database/sessions.db"
+
+    # ── Rate Limiting ─────────────────────────────────────────────────────────
+    rate_limit_chat: str = "30/minute"
+    rate_limit_tools: str = "60/minute"
+    rate_limit_itinerary: str = "10/minute"
+
+    # ── CORS ──────────────────────────────────────────────────────────────────
+    cors_origins: list[str] = [
+        # Streamlit (Phase 1-4)
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+        # HTML frontend — Live Server (VS Code default port)
+        "http://localhost:5500",
+        "http://127.0.0.1:5500",
+        "http://localhost:5501",
+        "http://127.0.0.1:5501",
+        # Other common dev server ports
+        "http://localhost:3000",
+        "http://localhost:4000",
+        "http://localhost:8080",
+        "http://localhost:8081",
+        # Local file access
+        "null",
+    ]
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def upper_log_level(cls, v: str) -> str:
+        return v.upper()
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment == "development"
+
+    @property
+    def ollama_api_url(self) -> str:
+        return f"{self.ollama_base_url}/api"
+
+
+# ── Logging setup ─────────────────────────────────────────────────────────────
+
+def configure_logging(settings: Settings) -> None:
+    """
+    Set up structlog with pretty console output in dev,
+    JSON output in staging/production.
+    """
+    log_level = getattr(logging, settings.log_level, logging.INFO)
+
+    shared_processors: list[structlog.types.Processor] = [
+        structlog.stdlib.add_log_level,
+        structlog.stdlib.add_logger_name,
+        structlog.processors.TimeStamper(fmt="iso"),
+        structlog.processors.StackInfoRenderer(),
+        structlog.processors.ExceptionRenderer(),
+    ]
+
+    if settings.is_development:
+        renderer: structlog.types.Processor = structlog.dev.ConsoleRenderer(colors=True)
+    else:
+        renderer = structlog.processors.JSONRenderer()
+
+    structlog.configure(
+        processors=[
+            structlog.stdlib.filter_by_level,
+            *shared_processors,
+            structlog.stdlib.PositionalArgumentsFormatter(),
+            renderer,
+        ],
+        wrapper_class=structlog.stdlib.BoundLogger,
+        context_class=dict,
+        logger_factory=structlog.stdlib.LoggerFactory(),
+        cache_logger_on_first_use=True,
+    )
+
+    logging.basicConfig(
+        format="%(message)s",
+        stream=sys.stdout,
+        level=log_level,
+    )
+
+    # Silence noisy third-party loggers
+    for noisy in ("httpx", "httpcore", "urllib3", "multipart"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+# ── Singleton accessor ────────────────────────────────────────────────────────
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached Settings instance. Safe to call anywhere."""
+    return Settings()
