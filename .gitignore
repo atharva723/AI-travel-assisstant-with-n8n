@@ -26,6 +26,9 @@ city_videos/
 frontend/videos/
 frontend/bgvideo.mp4
 
+# n8n process env (may hold real API keys)
+n8n/.env.n8n
+
 # Jupyter
 .ipynb_checkpoints/
 

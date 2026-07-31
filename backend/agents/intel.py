@@ -1,18 +1,19 @@
 """
 backend/agents/intel.py
 ------------------------
-`dynamic_intel_node` — the single itinerary data-gathering node that replaces the
-old 5-way worker fan-out.
+`dynamic_intel_node` — itinerary data-gathering across SIX modular n8n flows.
 
-Primary path:   POST the trip params to the n8n gateway (`get_dynamic_travel_intel`)
-                and map the consolidated JSON onto ItineraryState.
-Fallback path:  when n8n is disabled/unset/unreachable, run the existing in-process
-                worker tools concurrently (they degrade gracefully on their own), so
-                the pipeline always produces data — fully offline capable.
+Per domain the node:
+  1. calls its n8n flow (get_places, get_food, get_stays, get_flights,
+     get_logistics, scrape_intel), and
+  2. uses that data when NON-EMPTY, otherwise falls back to the in-process tool.
 
-Either way this node fills the SAME state keys the workers used to
-(places_data / food_data / lodging_data / flights_data / events_data / weather_data),
-so the planner, validator, SSE contract and frontend are unchanged.
+So a disabled/unreachable/erroring flow AND a flow that returns valid-but-empty
+JSON both fall back — the itinerary always gets usable data. All six run
+concurrently and map onto the SAME ItineraryState keys the workers used, so the
+planner, validator, SSE contract and frontend are unchanged.
+
+`intel_source` reports whether any domain was served by n8n.
 """
 
 import asyncio
@@ -25,63 +26,92 @@ from backend.agents.tool_schemas import build_params_from_state
 logger = structlog.get_logger(__name__)
 
 
-# ── Map a consolidated n8n payload onto ItineraryState keys ────────────────────
-
-def _map_payload(payload: dict) -> dict:
-    """Translate the n8n consolidated JSON into ItineraryState data keys."""
-    return {
-        "places_data":  list(payload.get("places") or []),
-        "food_data":    list(payload.get("restaurants") or []),
-        "lodging_data": list(payload.get("hotels") or []),
-        "flights_data": dict(payload.get("flights") or {}),
-        "events_data":  list(payload.get("events") or []),
-        "weather_data": list(payload.get("weather") or []),
-        "intel_md":     str(payload.get("intel_md") or ""),
-        "intel_budget": dict(payload.get("budget") or {}),
-    }
+async def _flow_json(flow: str, body: dict):
+    """Call an n8n flow; return its JSON dict or None on any failure/disabled."""
+    from backend.integrations.n8n_client import call_flow
+    try:
+        return await call_flow(flow, body)
+    except Exception as exc:
+        logger.info("flow_unavailable", flow=flow, reason=str(exc))
+        return None
 
 
-# ── Fallback: run the in-process workers concurrently ──────────────────────────
+# ── Per-domain: prefer non-empty n8n data, else the in-process worker ──────────
 
-async def _run_workers_fallback(state: ItineraryState) -> dict:
-    """
-    Run the existing worker tools concurrently and merge their partial outputs.
-    Each worker returns {<data_key>: ..., "agent_log": [...]} and never raises.
-    """
-    from backend.agents.workers import (
-        places_worker,
-        food_worker,
-        lodging_worker,
-        flights_worker,
-        events_worker,
-    )
+async def _places(state, body):
+    data = await _flow_json("get_places", body)
+    places = list((data or {}).get("places") or [])
+    if places:
+        return {"places_data": places}, "n8n"
+    from backend.agents.workers import places_worker
+    out = await places_worker(state)
+    return {"places_data": out.get("places_data", [])}, "fallback"
+
+
+async def _food(state, body):
+    data = await _flow_json("get_food", body)
+    food = list((data or {}).get("restaurants") or [])
+    if food:
+        return {"food_data": food}, "n8n"
+    from backend.agents.workers import food_worker
+    out = await food_worker(state)
+    return {"food_data": out.get("food_data", [])}, "fallback"
+
+
+async def _stays(state, body):
+    data = await _flow_json("get_stays", body)
+    hotels = list((data or {}).get("hotels") or [])
+    if hotels:
+        return {"lodging_data": hotels}, "n8n"
+    from backend.agents.workers import lodging_worker
+    out = await lodging_worker(state)
+    return {"lodging_data": out.get("lodging_data", [])}, "fallback"
+
+
+async def _flights(state, body):
+    data = await _flow_json("get_flights", body)
+    flights = dict((data or {}).get("flights") or {})
+    if flights.get("offers"):
+        return {"flights_data": flights}, "n8n"
+    from backend.agents.workers import flights_worker
+    out = await flights_worker(state)
+    return {"flights_data": out.get("flights_data", {})}, "fallback"
+
+
+async def _logistics(state, body):
+    """Weather + events — n8n get_logistics, else weather + events workers."""
+    data = await _flow_json("get_logistics", body)
+    weather = list((data or {}).get("weather") or [])
+    events  = list((data or {}).get("events") or [])
+    if weather:
+        return {"weather_data": weather, "events_data": events}, "n8n"
     from backend.agents.weather_agent import weather_agent_node
+    from backend.agents.workers import events_worker
+    w, e = await asyncio.gather(weather_agent_node(state), events_worker(state))
+    return {
+        "weather_data": w.get("weather_data", []),
+        "events_data":  events or e.get("events_data", []),
+    }, "fallback"
 
-    workers = [
-        places_worker, food_worker, lodging_worker,
-        flights_worker, events_worker, weather_agent_node,
-    ]
 
-    results = await asyncio.gather(
-        *(w(state) for w in workers), return_exceptions=True
-    )
+async def _scrape(state, body):
+    """Apify scrape enhancement — n8n scrape_intel only (no in-process equivalent)."""
+    data = await _flow_json("scrape_intel", body)
+    md = str((data or {}).get("intel_md") or "")
+    out = {"intel_md": md}
+    if (data or {}).get("events"):
+        out["scrape_events"] = list(data["events"])
+    return out, ("n8n" if md else "skip")
 
-    merged: dict = {
-        "places_data": [], "food_data": [], "lodging_data": [],
-        "flights_data": {}, "events_data": [], "weather_data": [],
-    }
-    logs: list[str] = []
-    for res in results:
-        if isinstance(res, Exception):
-            logger.warning("fallback_worker_error", error=str(res))
-            continue
-        for key in merged:
-            if key in res:
-                merged[key] = res[key]
-        logs.extend(res.get("agent_log", []))
 
-    merged["agent_log_delta"] = logs
-    return merged
+_DOMAINS = [
+    ("places",    _places),
+    ("food",      _food),
+    ("stays",     _stays),
+    ("flights",   _flights),
+    ("logistics", _logistics),
+    ("scrape",    _scrape),
+]
 
 
 # ── The node ───────────────────────────────────────────────────────────────────
@@ -89,32 +119,40 @@ async def _run_workers_fallback(state: ItineraryState) -> dict:
 async def dynamic_intel_node(state: ItineraryState) -> ItineraryState:
     agent  = "DynamicIntel"
     params = build_params_from_state(state)
-    logs   = [logline(agent, f"gathering live intel for {params.destination}")]
+    body   = params.model_dump()
+    logs   = [logline(agent, f"gathering intel for {params.destination} via 6 modular flows")]
 
-    # ── Primary: n8n gateway ──────────────────────────────────────────────────
-    try:
-        from backend.integrations.n8n_client import call_travel_intel
-        payload = await call_travel_intel(params)
-        mapped  = _map_payload(payload)
-        logs.append(logline(
-            agent,
-            f"n8n gateway returned intel "
-            f"({len(mapped['places_data'])} places, {len(mapped['food_data'])} food, "
-            f"{len(mapped['lodging_data'])} hotels, {len(mapped['weather_data'])} weather days)",
-        ))
-        mapped["intel_source"] = "n8n"
-        mapped["agent_log"] = logs
-        return mapped
-    except Exception as exc:
-        logs.append(logline(
-            agent,
-            f"n8n unavailable ({type(exc).__name__}) — falling back to in-process tools",
-        ))
-        logger.info("n8n_fallback", reason=str(exc))
+    results = await asyncio.gather(
+        *(fn(state, body) for _, fn in _DOMAINS),
+        return_exceptions=True,
+    )
 
-    # ── Fallback: in-process workers ──────────────────────────────────────────
-    merged = await _run_workers_fallback(state)
-    worker_logs = merged.pop("agent_log_delta", [])
-    merged["intel_source"] = "in-process fallback"
-    merged["agent_log"] = logs + worker_logs
+    merged: dict = {
+        "places_data": [], "food_data": [], "lodging_data": [],
+        "flights_data": {}, "events_data": [], "weather_data": [],
+        "intel_md": "",
+    }
+    sources: dict[str, str] = {}
+
+    for (name, _), res in zip(_DOMAINS, results):
+        if isinstance(res, Exception):
+            logger.warning("intel_domain_error", domain=name, error=str(res))
+            sources[name] = "error"
+            continue
+        data, src = res
+        extra_events = data.pop("scrape_events", None)
+        merged.update({k: v for k, v in data.items() if k in merged})
+        if extra_events and not merged["events_data"]:
+            merged["events_data"] = list(extra_events)
+        sources[name] = src
+
+    n8n_count = sum(1 for v in sources.values() if v == "n8n")
+    merged["intel_source"] = "n8n" if n8n_count else "in-process fallback"
+    logs.append(logline(
+        agent,
+        f"gathered — {len(merged['places_data'])} places, {len(merged['food_data'])} food, "
+        f"{len(merged['lodging_data'])} hotels, {len(merged['weather_data'])} weather days "
+        f"({n8n_count}/{len(_DOMAINS)} via n8n)",
+    ))
+    merged["agent_log"] = logs
     return merged

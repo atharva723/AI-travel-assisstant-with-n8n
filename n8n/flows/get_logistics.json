@@ -1,0 +1,276 @@
+{
+  "name": "Get Logistics",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "get_logistics",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0c1f5a2a-0d1b-4f7e-91c2-1a1d2b3c4d50",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -900,
+        0
+      ],
+      "webhookId": "get_logistics"
+    },
+    {
+      "parameters": {
+        "url": "https://geocoding-api.open-meteo.com/v1/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ ($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).destination ?? '' }}"
+            },
+            {
+              "name": "count",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1b2c3d4e-1111-4a11-8b11-111111111111",
+      "name": "Weather Geocode HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -600,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "latitude",
+              "value": "={{ $('Weather Geocode HTTP').first().json.results?.[0]?.latitude ?? 0 }}"
+            },
+            {
+              "name": "longitude",
+              "value": "={{ $('Weather Geocode HTTP').first().json.results?.[0]?.longitude ?? 0 }}"
+            },
+            {
+              "name": "daily",
+              "value": "temperature_2m_max,temperature_2m_min,weathercode,precipitation_probability_max,uv_index_max"
+            },
+            {
+              "name": "timezone",
+              "value": "auto"
+            },
+            {
+              "name": "forecast_days",
+              "value": "={{ (() => { const req = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json; const start = new Date(req.travel_dates?.start ?? new Date().toISOString().slice(0, 10)); const end = new Date(req.travel_dates?.end ?? req.travel_dates?.start ?? new Date().toISOString().slice(0, 10)); const diff = Math.ceil((end - start) / 86400000); return Math.min(16, Math.max(1, Number.isFinite(diff) ? diff : 1)); })() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2b2c3d4e-2222-4a22-8b22-222222222222",
+      "name": "Weather Forecast HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -300,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.frankfurter.app/latest",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "from",
+              "value": "USD"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3b2c3d4e-3333-4a33-8b33-333333333333",
+      "name": "FX HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -300,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://app.ticketmaster.com/discovery/v2/events.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.TICKETMASTER_API_KEY || 'REPLACE_WITH_TICKETMASTER_API_KEY' }}"
+            },
+            {
+              "name": "city",
+              "value": "={{ ($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).destination ?? '' }}"
+            },
+            {
+              "name": "startDateTime",
+              "value": "={{ (($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).travel_dates?.start ?? new Date().toISOString().slice(0, 10)) + 'T00:00:00Z' }}"
+            },
+            {
+              "name": "endDateTime",
+              "value": "={{ (($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).travel_dates?.end ?? (($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).travel_dates?.start ?? new Date().toISOString().slice(0, 10))) + 'T23:59:59Z' }}"
+            },
+            {
+              "name": "size",
+              "value": "8"
+            },
+            {
+              "name": "sort",
+              "value": "date,asc"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4b2c3d4e-4444-4a44-8b44-444444444444",
+      "name": "Ticketmaster Events HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -300,
+        260
+      ],
+      "onError": "continueRegularOutput",
+      "notesInFlow": true,
+      "notes": "Replace the apikey query value with a Ticketmaster credential/API key before activating."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __nj = (name) => { try { return $(name).first().json ?? {}; } catch (e) { return {}; } };\nconst request = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json;\n\n// Guard all webhook inputs with defaults so backend field names stay stable.\nconst destination = request.destination ?? '';\nconst startDate = request.travel_dates?.start ?? new Date().toISOString().slice(0, 10);\nconst endDate = request.travel_dates?.end ?? startDate;\nconst currency = String(request.budget_currency ?? 'USD').toUpperCase();\nconst diffDays = Math.ceil((new Date(endDate) - new Date(startDate)) / 86400000);\nconst days = Math.min(16, Math.max(1, Number.isFinite(diffDays) ? diffDays : 1));\n\n// WMO weathercode maps copied from backend/agents/weather_agent.py.\nconst WMO_LABEL = {\n  0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',\n  45: 'Foggy', 48: 'Icy fog',\n  51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle',\n  61: 'Light rain', 63: 'Moderate rain', 65: 'Heavy rain',\n  71: 'Light snow', 73: 'Moderate snow', 75: 'Heavy snow',\n  80: 'Rain showers', 81: 'Heavy showers', 82: 'Violent showers',\n  95: 'Thunderstorm', 96: 'Thunderstorm + hail'\n};\nconst WMO_EMOJI = {\n  0: '??', 1: '???', 2: '?', 3: '??',\n  45: '???', 48: '???',\n  51: '???', 53: '???', 55: '???',\n  61: '???', 63: '???', 65: '???',\n  71: '???', 73: '???', 75: '??',\n  80: '???', 81: '??', 82: '??',\n  95: '??', 96: '??'\n};\nconst RAINY_CODES = new Set([51, 53, 55, 61, 63, 65, 80, 81, 82, 95, 96, 99]);\nconst HOT_THRESHOLD_C = 32;\nconst UV_HIGH = 7;\nconst plannerNote = (code, tempC, uv) => {\n  if (RAINY_CODES.has(code)) return 'Rain expected ? prioritise indoor attractions (museums, galleries, malls)';\n  if (tempC >= HOT_THRESHOLD_C) return 'Hot day ? schedule outdoor activities before 10am and after 5pm';\n  if (uv >= UV_HIGH) return 'High UV ? use sunscreen, bring hats, limit midday sun exposure';\n  return 'Good conditions ? ideal for outdoor exploration';\n};\nconst addDays = (iso, offset) => {\n  const date = new Date(iso);\n  date.setUTCDate(date.getUTCDate() + offset);\n  return date.toISOString().slice(0, 10);\n};\n\n// Normalize Open-Meteo daily arrays into backend weather item contract.\nconst weatherRaw = __nj('Weather Forecast HTTP') ?? {};\nconst daily = weatherRaw.daily ?? {};\nconst dates = daily.time ?? [];\nconst maxes = daily.temperature_2m_max ?? [];\nconst mins = daily.temperature_2m_min ?? [];\nconst codes = daily.weathercode ?? [];\nconst precip = daily.precipitation_probability_max ?? [];\nconst uv = daily.uv_index_max ?? [];\nconst weather = Array.from({ length: Math.min(days, Math.max(dates.length, 1)) }, (_, i) => {\n  const code = Number(codes[i] ?? 1);\n  const tempMax = Number(maxes[i] ?? 25);\n  const tempMin = Number(mins[i] ?? 18);\n  const uvIndex = Number(uv[i] ?? 5);\n  const precipProb = Number(precip[i] ?? 0);\n  return {\n    day_number: i + 1,\n    date: dates[i] ?? addDays(startDate, i),\n    temp_max_c: Math.round(tempMax * 10) / 10,\n    temp_min_c: Math.round(tempMin * 10) / 10,\n    condition: WMO_LABEL[code] ?? 'Variable',\n    emoji: WMO_EMOJI[code] ?? '???',\n    precipitation_prob: Math.round(precipProb),\n    uv_index: Math.round(uvIndex * 10) / 10,\n    is_rainy: RAINY_CODES.has(code),\n    is_hot: tempMax >= HOT_THRESHOLD_C,\n    planner_note: plannerNote(code, tempMax, uvIndex)\n  };\n});\n\n// Normalize Ticketmaster Discovery events into backend event item contract.\nconst eventsRaw = __nj('Ticketmaster Events HTTP');\nconst rawEvents = eventsRaw._embedded?.events ?? [];\nconst SEGMENT_MAP = {\n  KZFzniwnSyZfZ7v7nJ: 'music',\n  KZFzniwnSyZfZ7v7nE: 'sports',\n  KZFzniwnSyZfZ7v7na: 'arts & theatre',\n  KZFzniwnSyZfZ7v7nn: 'film',\n  KZFzniwnSyZfZ7v7n1: 'miscellaneous'\n};\nconst events = rawEvents.slice(0, 8).map((event) => {\n  const venue = event._embedded?.venues?.[0] ?? {};\n  const classification = event.classifications?.[0] ?? {};\n  const segmentId = classification.segment?.id ?? '';\n  const priceMin = Number(event.priceRanges?.[0]?.min ?? 0);\n  return {\n    name: event.name ?? 'Unnamed Event',\n    date: event.dates?.start?.localDate ?? '',\n    time: event.dates?.start?.localTime ?? 'TBD',\n    venue: venue.name ?? 'TBD',\n    area: venue.address?.line1 ?? venue.city?.name ?? destination,\n    city: venue.city?.name ?? destination,\n    category: SEGMENT_MAP[segmentId] ?? 'event',\n    genre: classification.genre?.name ?? '',\n    price_min_usd: Number.isFinite(priceMin) ? priceMin : 0\n  };\n});\n\n// Frankfurter returns USD rates; include only the requested budget currency.\nconst fxRaw = __nj('FX HTTP') ?? {};\nconst rate = Number(fxRaw.rates?.[currency] ?? (currency === 'USD' ? 1 : 0));\n\nreturn [{\n  json: {\n    destination,\n    generated_at: new Date().toISOString(),\n    source: 'n8n:logistics',\n    weather,\n    events,\n    fx: {\n      base: 'USD',\n      rate: Number.isFinite(rate) ? rate : 0,\n      currency\n    }\n  }\n}];"
+      },
+      "id": "5b2c3d4e-5555-4a55-8b55-555555555555",
+      "name": "Code / Normalize Logistics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        80,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "6b2c3d4e-6666-4a66-8b66-666666666666",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Weather Geocode HTTP",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "FX HTTP",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Ticketmaster Events HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weather Geocode HTTP": {
+      "main": [
+        [
+          {
+            "node": "Weather Forecast HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weather Forecast HTTP": {
+      "main": [
+        [
+          {
+            "node": "Code / Normalize Logistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FX HTTP": {
+      "main": [
+        [
+          {
+            "node": "Code / Normalize Logistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticketmaster Events HTTP": {
+      "main": [
+        [
+          {
+            "node": "Code / Normalize Logistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code / Normalize Logistics": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2026-07-31T00:00:00.000Z",
+  "versionId": "get-logistics-v1",
+  "active": false
+}

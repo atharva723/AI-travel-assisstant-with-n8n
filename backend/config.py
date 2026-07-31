@@ -70,14 +70,18 @@ class Settings(BaseSettings):
     travelpayouts_marker: str = Field(default="", description="Travelpayouts partner marker id")
     travelpayouts_url: str = "https://api.travelpayouts.com"
 
-    # ── n8n Tool Orchestration Gateway ────────────────────────────────────────
-    # Single webhook that fans out to flights/hotels/places/scraper/weather/FX and
-    # returns consolidated travel intel. When disabled/unset, the itinerary pipeline
-    # falls back to the in-process worker tools automatically.
-    n8n_travel_webhook_url: str = Field(default="", description="n8n webhook URL for get_dynamic_travel_intel")
-    n8n_enabled: bool = Field(default=False, description="Route itinerary intel through n8n when true and URL set")
-    n8n_timeout_s: float = Field(default=45.0, ge=1.0, description="Per-request timeout for the n8n webhook")
-    n8n_max_retries: int = Field(default=3, ge=1, le=6, description="Max attempts for the n8n webhook call")
+    # ── n8n Tool Orchestration Gateway (modular flows) ────────────────────────
+    # Each tool is its own n8n workflow with a webhook path under one base URL, e.g.
+    #   http://localhost:5678/webhook/get_places
+    # The itinerary pipeline calls the needed flows in parallel; each flow falls
+    # back to its in-process tool when n8n is disabled/unreachable. Chat binds the
+    # same flows as LLM tools. All fully offline-capable via the fallbacks.
+    n8n_enabled: bool = Field(default=False, description="Route data-gathering through n8n when true")
+    n8n_base_url: str = Field(default="", description="n8n webhook base, e.g. http://localhost:5678/webhook")
+    n8n_timeout_s: float = Field(default=45.0, ge=1.0, description="Per-request timeout for an n8n flow")
+    n8n_max_retries: int = Field(default=3, ge=1, le=6, description="Max attempts per n8n flow call")
+    # Back-compat: a single aggregate webhook (used only if n8n_base_url is unset).
+    n8n_travel_webhook_url: str = Field(default="", description="(legacy) single aggregate webhook URL")
 
     # ── Vector Store (Phase 2) ────────────────────────────────────────────────
     faiss_index_path: str = "vector_store/travel.index"

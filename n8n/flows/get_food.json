@@ -1,0 +1,175 @@
+{
+  "name": "Get Food - Geoapify",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "get_food",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "get_food_webhook-node",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -760,
+        0
+      ],
+      "webhookId": "get_food_webhook"
+    },
+    {
+      "parameters": {
+        "url": "https://geocoding-api.open-meteo.com/v1/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ ($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).destination }}"
+            },
+            {
+              "name": "count",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "geocode-http-node",
+      "name": "Geocode HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.geoapify.com/v2/places",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "categories",
+              "value": "catering.restaurant"
+            },
+            {
+              "name": "filter",
+              "value": "={{ 'circle:' + ($('Geocode HTTP').first().json.results?.[0]?.longitude ?? $('Geocode HTTP').first().json.results?.[0]?.lon ?? 0) + ',' + ($('Geocode HTTP').first().json.results?.[0]?.latitude ?? $('Geocode HTTP').first().json.results?.[0]?.lat ?? 0) + ',' + Number((($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).radius_m ?? ($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).radius ?? 10000)) }}"
+            },
+            {
+              "name": "bias",
+              "value": "={{ 'proximity:' + ($('Geocode HTTP').first().json.results?.[0]?.longitude ?? $('Geocode HTTP').first().json.results?.[0]?.lon ?? 0) + ',' + ($('Geocode HTTP').first().json.results?.[0]?.latitude ?? $('Geocode HTTP').first().json.results?.[0]?.lat ?? 0) }}"
+            },
+            {
+              "name": "limit",
+              "value": "={{ Math.min(Math.max(Number((($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).limit ?? 12)), 1), 50) }}"
+            },
+            {
+              "name": "apiKey",
+              "value": "={{ $env.GEOAPIFY_API_KEY || 'REPLACE_WITH_GEOAPIFY_API_KEY' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "geoapify-restaurants-http-node",
+      "name": "Geoapify Restaurants HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const request = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json;\nconst geocodeRaw = $('Geocode HTTP').first().json ?? {};\nconst restaurantsRaw = $('Geoapify Restaurants HTTP').first().json ?? {};\nconst destination = String(request.destination ?? request.city ?? '').trim() || 'Unknown';\nconst geocode = geocodeRaw.results?.[0] ?? {};\nconst cityLat = toNumber(geocode.latitude ?? geocode.lat ?? 0, 0);\nconst cityLng = toNumber(geocode.longitude ?? geocode.lon ?? 0, 0);\nconst priceEstimatesUsd = { 0: 25.0, 1: 10.0, 2: 25.0, 3: 50.0, 4: 90.0 };\n\n// Fill the Geoapify API key placeholder in the Geoapify Restaurants HTTP query parameter named apiKey.\nfunction toNumber(value, fallback = 0) {\n  const numeric = Number(value ?? fallback);\n  return Number.isFinite(numeric) ? numeric : fallback;\n}\n\nfunction categoryNames(categories) {\n  if (Array.isArray(categories ?? [])) {\n    return (categories ?? []).map((category) => String(category ?? '').trim()).filter(Boolean);\n  }\n  if (typeof categories === 'string') {\n    return [categories].filter(Boolean);\n  }\n  return [];\n}\n\nfunction cuisineFromCategories(categories, fallback) {\n  if (fallback ?? '') {\n    return String(fallback ?? 'Restaurant').replace(/_/g, ' ').replace(/-/g, ' ').replace(/\bw/g, (c) => c.toUpperCase());\n  }\n\n  for (const category of categories ?? []) {\n    const parts = String(category ?? '').split('.');\n    if (parts.length > 2 && parts[0] === 'catering' && parts[1] === 'restaurant') {\n      const cuisine = String(parts[parts.length - 1] ?? '').replace(/_/g, ' ').replace(/-/g, ' ');\n      if (!['restaurant', 'vegan', 'vegetarian', 'halal', 'kosher', 'gluten free'].includes(cuisine)) {\n        return cuisine.replace(/\bw/g, (c) => c.toUpperCase());\n      }\n    }\n  }\n\n  return 'Restaurant';\n}\n\nfunction areaFromProperties(properties) {\n  for (const key of ['address_line2', 'district', 'suburb', 'city']) {\n    const value = properties?.[key] ?? '';\n    if (value) return String(value);\n  }\n  return destination;\n}\n\nfunction coordinates(feature, properties) {\n  let lat = toNumber(properties?.lat ?? cityLat, cityLat);\n  let lng = toNumber(properties?.lon ?? properties?.lng ?? cityLng, cityLng);\n  const geometry = feature?.geometry ?? {};\n  const coordinates = geometry.coordinates ?? [];\n  if (Array.isArray(coordinates ?? []) && coordinates.length >= 2) {\n    lng = toNumber(coordinates[0] ?? lng, lng);\n    lat = toNumber(coordinates[1] ?? lat, lat);\n  }\n  return { lat: lat ?? cityLat, lng: lng ?? cityLng };\n}\n\nfunction priceLevel(value) {\n  const price = Number.parseInt(value ?? 0, 10);\n  return Number.isInteger(price) && price >= 1 && price <= 4 ? price : 0;\n}\n\nfunction dietaryTags(categories) {\n  const haystack = (categories ?? []).join(' ').toLowerCase();\n  const keywords = {\n    vegetarian: ['vegetarian', 'veggie', 'plant-based', 'plant based'],\n    vegan: ['vegan', 'plant-based', 'plant based'],\n    halal: ['halal'],\n    kosher: ['kosher'],\n    'gluten-free': ['gluten', 'gluten-free', 'gluten_free', 'gluten free', 'celiac', 'coeliac'],\n  };\n  return Object.entries(keywords)\n    .filter(([, words]) => (words ?? []).some((word) => haystack.includes(word ?? '')))\n    .map(([tag]) => tag);\n}\n\nconst features = Array.isArray(restaurantsRaw.features ?? []) ? (restaurantsRaw.features ?? []) : [];\nlet restaurants = features.map((feature) => {\n  const properties = feature?.properties ?? {};\n  const categories = categoryNames(properties.categories ?? []);\n  const cuisine = cuisineFromCategories(categories ?? [], request.cuisine ?? null);\n  const level = priceLevel(properties.price_level ?? properties.price ?? 0);\n  const requestedLevel = priceLevel(request.price_level ?? level ?? 2) || 2;\n  const coords = coordinates(feature ?? {}, properties ?? {});\n\n  return {\n    name: String(properties.name ?? 'Unnamed Restaurant'),\n    cuisine: cuisine ?? 'Restaurant',\n    area: areaFromProperties(properties ?? {}) ?? destination,\n    lat: coords.lat ?? cityLat,\n    lng: coords.lng ?? cityLng,\n    price_level: level ?? 0,\n    est_cost_usd: priceEstimatesUsd[requestedLevel] ?? 25.0,\n    rating: toNumber(properties.rating ?? 0, 0),\n    dietary_tags: dietaryTags(categories ?? []) ?? [],\n    fsq_id: String(properties.place_id ?? properties.datasource?.raw?.osm_id ?? ''),\n  };\n});\n\nconst requestedDietary = Array.isArray(request.dietary ?? []) ? request.dietary : (request.dietary ? [request.dietary] : []);\nif ((requestedDietary ?? []).length > 0) {\n  const wanted = requestedDietary.map((tag) => String(tag ?? '').toLowerCase().replace(/_/g, '-'));\n  const matches = restaurants.filter((restaurant) => wanted.some((tag) => (restaurant.dietary_tags ?? []).includes(tag)));\n  if (matches.length > 0) restaurants = matches;\n}\n\nreturn [{\n  json: {\n    destination: destination ?? 'Unknown',\n    generated_at: new Date().toISOString(),\n    source: 'n8n:geoapify',\n    restaurants: restaurants ?? [],\n  },\n}];"
+      },
+      "id": "normalize-restaurants-code-node",
+      "name": "Normalize Restaurants",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-food-node",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Geocode HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Geocode HTTP": {
+      "main": [
+        [
+          {
+            "node": "Geoapify Restaurants HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Geoapify Restaurants HTTP": {
+      "main": [
+        [
+          {
+            "node": "Normalize Restaurants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Restaurants": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2026-07-31T00:00:00.000Z",
+  "versionId": "get-food-geoapify-v1",
+  "active": false
+}

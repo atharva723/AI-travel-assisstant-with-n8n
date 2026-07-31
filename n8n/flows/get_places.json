@@ -1,0 +1,187 @@
+{
+  "name": "Get Places - OpenTripMap",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "get_places",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "get_places_webhook-node",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -760,
+        0
+      ],
+      "webhookId": "get_places_webhook"
+    },
+    {
+      "parameters": {
+        "url": "https://geocoding-api.open-meteo.com/v1/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ ($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).destination }}"
+            },
+            {
+              "name": "count",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "geocode-http-node",
+      "name": "Geocode HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.opentripmap.com/0.1/en/places/radius",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "radius",
+              "value": "={{ Number((($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).radius_m ?? ($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).radius ?? 15000)) }}"
+            },
+            {
+              "name": "lon",
+              "value": "={{ $('Geocode HTTP').first().json.results?.[0]?.longitude ?? $('Geocode HTTP').first().json.results?.[0]?.lon ?? 0 }}"
+            },
+            {
+              "name": "lat",
+              "value": "={{ $('Geocode HTTP').first().json.results?.[0]?.latitude ?? $('Geocode HTTP').first().json.results?.[0]?.lat ?? 0 }}"
+            },
+            {
+              "name": "kinds",
+              "value": "={{ (() => { const request = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json; const defaults = 'interesting_places,cultural,historic,architecture,museums,natural,amusements'; const map = { culture: ['cultural', 'historic', 'architecture', 'museums', 'religion'], history: ['historic', 'architecture', 'museums', 'monuments_and_memorials'], art: ['museums', 'cultural', 'urban_environment'], food: ['foods'], nature: ['natural', 'beaches', 'gardens_and_parks', 'national_parks'], parks: ['gardens_and_parks', 'natural', 'national_parks'], adventure: ['sport', 'amusements', 'natural'], shopping: ['shops', 'marketplaces'], family: ['amusements', 'zoos', 'aquariums', 'gardens_and_parks'] }; const interests = Array.isArray(request.interests) ? request.interests : (request.interests ? [request.interests] : []); const kinds = interests.flatMap((interest) => map[String(interest).trim().toLowerCase()] ?? [String(interest).trim().toLowerCase()]).filter(Boolean); return kinds.length ? [...new Set(kinds)].join(',') : defaults; })() }}"
+            },
+            {
+              "name": "rate",
+              "value": "2"
+            },
+            {
+              "name": "format",
+              "value": "json"
+            },
+            {
+              "name": "limit",
+              "value": "={{ Math.min(Math.max(Number((($('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json).limit ?? 12)), 1), 50) }}"
+            },
+            {
+              "name": "apikey",
+              "value": "={{ $env.OPENTRIPMAP_API_KEY || 'REPLACE_WITH_OPENTRIPMAP_API_KEY' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "opentripmap-radius-http-node",
+      "name": "OpenTripMap Radius HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const request = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json;\nconst geocodeRaw = $('Geocode HTTP').first().json ?? {};\nconst radiusRaw = $('OpenTripMap Radius HTTP').first().json ?? {};\nconst destination = String(request.destination ?? request.city ?? '').trim() || 'Unknown';\nconst geocode = geocodeRaw.results?.[0] ?? {};\nconst cityLat = toNumber(geocode.latitude ?? geocode.lat ?? 0, 0);\nconst cityLng = toNumber(geocode.longitude ?? geocode.lon ?? 0, 0);\n\n// Fill the OpenTripMap API key placeholder in the OpenTripMap Radius HTTP query parameter named apikey.\nfunction toNumber(value, fallback = 0) {\n  const numeric = Number(value ?? fallback);\n  return Number.isFinite(numeric) ? numeric : fallback;\n}\n\nfunction radiusItems(raw) {\n  if (Array.isArray(raw ?? [])) {\n    return (raw ?? []).filter((item) => item && typeof item === 'object');\n  }\n\n  if (!raw || typeof raw !== 'object') {\n    return [];\n  }\n\n  if (Array.isArray(raw.features ?? [])) {\n    return (raw.features ?? []).map((feature) => {\n      const properties = feature?.properties ?? {};\n      const geometry = feature?.geometry ?? {};\n      const coordinates = geometry.coordinates ?? [];\n      const item = { ...properties };\n      if (Array.isArray(coordinates ?? []) && coordinates.length >= 2) {\n        item.point = {\n          lon: coordinates[0] ?? cityLng,\n          lat: coordinates[1] ?? cityLat,\n        };\n      }\n      return item;\n    });\n  }\n\n  for (const key of ['places', 'results', 'items']) {\n    if (Array.isArray(raw[key] ?? [])) {\n      return (raw[key] ?? []).filter((item) => item && typeof item === 'object');\n    }\n  }\n\n  return [];\n}\n\nfunction categoryFromKinds(kinds) {\n  const lowered = String(kinds ?? '').toLowerCase();\n  if (lowered.includes('museums')) return 'museum';\n  if (['gardens_and_parks', 'national_parks', 'natural', 'beaches'].some((token) => lowered.includes(token))) return 'park';\n  if (['foods', 'restaurants'].some((token) => lowered.includes(token))) return 'food';\n  if (['shops', 'marketplaces'].some((token) => lowered.includes(token))) return 'shopping';\n  if (['religion', 'monuments_and_memorials', 'historic'].some((token) => lowered.includes(token))) return 'landmark';\n  if (lowered.includes('architecture')) return 'attraction';\n  return 'attraction';\n}\n\nfunction areaFromDistance(city, dist) {\n  const distanceM = toNumber(dist ?? 0, 0);\n  if (distanceM <= 0) return city;\n  if (distanceM < 1500) return 'Central ' + city;\n  return Math.round((distanceM / 1000) * 10) / 10 + ' km from center';\n}\n\nfunction durationHours(category) {\n  return ({\n    museum: 2.0,\n    park: 1.5,\n    food: 1.0,\n    shopping: 1.5,\n    landmark: 1.0,\n    attraction: 1.5,\n  }[category ?? 'attraction'] ?? 1.5);\n}\n\nfunction coordinates(item) {\n  const point = (item?.point && typeof item.point === 'object') ? item.point : {};\n  return {\n    lat: toNumber(point.lat ?? item?.lat ?? cityLat, cityLat),\n    lng: toNumber(point.lon ?? item?.lon ?? item?.lng ?? cityLng, cityLng),\n  };\n}\n\nfunction descriptionFor(item, name, category) {\n  const wiki = item?.wikipedia_extracts ?? {};\n  const info = item?.info ?? {};\n  const text = wiki.text ?? info.descr ?? '';\n  return String(text ?? '').trim() || 'Popular ' + category + ' in ' + destination + ': ' + name + '.';\n}\n\nconst places = radiusItems(radiusRaw)\n  .filter((item) => String(item?.name ?? '').trim())\n  .map((item) => {\n    const name = String(item?.name ?? 'Unnamed Place').trim() || 'Unnamed Place';\n    const kinds = String(item?.kinds ?? '');\n    const category = categoryFromKinds(kinds ?? '');\n    const coords = coordinates(item ?? {});\n\n    return {\n      name: name ?? 'Unnamed Place',\n      category: category ?? 'attraction',\n      area: areaFromDistance(destination, item?.dist ?? 0) ?? destination,\n      lat: coords.lat ?? cityLat,\n      lng: coords.lng ?? cityLng,\n      description: descriptionFor(item ?? {}, name, category) ?? '',\n      est_cost_usd: toNumber(item?.est_cost_usd ?? 0, 0),\n      duration_hours: durationHours(category ?? 'attraction') ?? 1.5,\n      xid: String(item?.xid ?? ''),\n    };\n  });\n\nreturn [{\n  json: {\n    destination: destination ?? 'Unknown',\n    generated_at: new Date().toISOString(),\n    source: 'n8n:opentripmap',\n    places: places ?? [],\n  },\n}];"
+      },
+      "id": "normalize-places-code-node",
+      "name": "Normalize Places",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-places-node",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Geocode HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Geocode HTTP": {
+      "main": [
+        [
+          {
+            "node": "OpenTripMap Radius HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenTripMap Radius HTTP": {
+      "main": [
+        [
+          {
+            "node": "Normalize Places",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Places": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2026-07-31T00:00:00.000Z",
+  "versionId": "get-places-opentripmap-v1",
+  "active": false
+}

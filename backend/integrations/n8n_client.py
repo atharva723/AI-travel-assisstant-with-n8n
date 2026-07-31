@@ -39,17 +39,36 @@ class N8nUnavailableError(N8nError):
 
 
 async def call_travel_intel(params: "TravelIntelParams", *, settings=None) -> dict:
-    """POST travel-intel parameters to n8n and return the response JSON object."""
+    """POST travel-intel parameters to n8n and return the response JSON object.
+
+    Legacy single-webhook entrypoint. For the modular design use `call_flow`.
+    """
     settings = settings or get_settings()
     url = settings.n8n_travel_webhook_url
-    log = logger.bind(url=url, destination=params.destination)
-
     if not settings.n8n_enabled or not url:
-        log.warning("n8n_disabled")
+        logger.warning("n8n_disabled", url=url)
         raise N8nDisabledError("n8n gateway disabled or URL unset")
+    return await _post_json(url, params.model_dump(), settings, label="travel_intel")
 
-    payload = params.model_dump()
 
+async def call_flow(flow: str, payload: dict, *, settings=None) -> dict:
+    """
+    Call one modular n8n flow by name (e.g. "get_places") and return its JSON.
+
+    The flow URL is `{n8n_base_url}/{flow}`. Raises `N8nDisabledError` when n8n is
+    off or no base URL is set, so the caller can fall back to the in-process tool.
+    """
+    settings = settings or get_settings()
+    base = (settings.n8n_base_url or "").rstrip("/")
+    if not settings.n8n_enabled or not base:
+        raise N8nDisabledError("n8n gateway disabled or base URL unset")
+    url = f"{base}/{flow.lstrip('/')}"
+    return await _post_json(url, payload, settings, label=flow)
+
+
+async def _post_json(url: str, payload: dict, settings, *, label: str) -> dict:
+    """Shared POST with timeout, exponential backoff, and typed errors."""
+    log = logger.bind(url=url, flow=label)
     try:
         async for attempt in AsyncRetrying(
             retry=retry_if_exception_type((httpx.TransportError, httpx.TimeoutException)),
@@ -62,7 +81,7 @@ async def call_travel_intel(params: "TravelIntelParams", *, settings=None) -> di
                 async with httpx.AsyncClient(timeout=settings.n8n_timeout_s) as client:
                     resp = await client.post(url, json=payload)
 
-                # Treat upstream 5xx responses like transport failures so tenacity retries them.
+                # Treat upstream 5xx like transport failures so tenacity retries them.
                 if resp.status_code >= 500:
                     raise httpx.TransportError(f"n8n server error {resp.status_code}")
 

@@ -147,6 +147,13 @@ async def test_flights_worker_skips_without_home_city():
 # ── Full parallel graph — proves concurrent merge with no collision ───────────
 
 async def test_parallel_graph_merges_without_collision(monkeypatch):
+    # Hermetic: force n8n off so dynamic_intel uses the in-process fake tools,
+    # regardless of the developer's .env (which may enable a live n8n).
+    import backend.integrations.n8n_client as _n8n
+    async def _disabled(flow, body, **kw):
+        raise _n8n.N8nDisabledError("disabled in test")
+    monkeypatch.setattr(_n8n, "call_flow", _disabled)
+
     monkeypatch.setattr(tools_pkg, "PlacesTool", _FakePlaces)
     monkeypatch.setattr(tools_pkg, "RestaurantsTool", _FakeFood)
     monkeypatch.setattr(tools_pkg, "HotelsTool", _FakeHotels)
@@ -183,11 +190,11 @@ async def test_parallel_graph_merges_without_collision(monkeypatch):
 
     assert final["status"] == "approved"
     assert len(final["final_itinerary"]) == 2
-    # Every parallel worker's log line survived the add-reducer merge:
+    # dynamic_intel ran (n8n disabled in tests → in-process fallback per domain):
     joined = " ".join(final["agent_log"])
-    for marker in ("PlacesWorker", "FoodWorker", "LodgingWorker", "FlightsWorker", "EventsWorker"):
-        assert marker in joined, f"missing {marker} — parallel merge failed"
-    # Real hotel + flight were woven in:
+    assert "DynamicIntel" in joined and "modular flows" in joined
+    assert final["intel_source"] == "in-process fallback"
+    # Real hotel + flight were woven in (via the fallback tools):
     assert final["final_itinerary"][0]["accommodation"]["name"] == "Tokyo Mid Hotel"
     assert "Flight from Mumbai" in final["final_itinerary"][0].get("notes", "")
     event_activities = [

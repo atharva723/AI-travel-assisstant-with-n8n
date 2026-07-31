@@ -100,3 +100,29 @@ def build_params_from_state(state: dict) -> TravelIntelParams:
         budget_currency=prefs.get("budget_currency", "USD"),
         interests=list(prefs.get("travel_style", []) or []),
     )
+
+
+# ── Per-flow schemas (for LLM tool-routing in chat) ────────────────────────────
+# Each modular n8n flow is exposed as its own tool so llama3.2 can pick the right
+# one(s) for a chat question (few, distinct tools = the reliable regime). All share
+# the same TravelIntelParams body.
+
+def _flow_schema(name: str, description: str) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": GET_DYNAMIC_TRAVEL_INTEL_SCHEMA["function"]["parameters"],
+        },
+    }
+
+
+FLOW_TOOL_SCHEMAS: dict = {
+    "get_places":   _flow_schema("get_places",   "Top attractions/sights for a destination (OpenTripMap)."),
+    "get_food":     _flow_schema("get_food",     "Restaurants and food spots for a destination (Geoapify)."),
+    "get_stays":    _flow_schema("get_stays",    "Hotels/lodging with nightly prices (Hotellook)."),
+    "get_flights":  _flow_schema("get_flights",  "Flight prices from origin to destination (Aviasales)."),
+    "get_logistics":_flow_schema("get_logistics","Weather forecast, local events and FX for a destination."),
+    "scrape_intel": _flow_schema("scrape_intel", "Fresh scraped local tips/reviews/hidden-gems as Markdown (Apify)."),
+}

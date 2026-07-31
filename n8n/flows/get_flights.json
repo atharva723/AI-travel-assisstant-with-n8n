@@ -1,0 +1,120 @@
+{
+  "name": "Get Flights - Aviationstack",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "get_flights",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-fl",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -760,
+        0
+      ],
+      "webhookId": "get_flights"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.aviationstack.com/v1/flights?access_key={{ $env.AVIATIONSTACK_KEY }}&dep_iata={{ (() => { const r = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json; const M = {\"tokyo\":\"NRT\",\"paris\":\"CDG\",\"london\":\"LHR\",\"new york\":\"JFK\",\"nyc\":\"JFK\",\"rome\":\"FCO\",\"barcelona\":\"BCN\",\"dubai\":\"DXB\",\"singapore\":\"SIN\",\"sydney\":\"SYD\",\"bangkok\":\"BKK\",\"mumbai\":\"BOM\",\"bombay\":\"BOM\",\"delhi\":\"DEL\",\"new delhi\":\"DEL\",\"amritsar\":\"ATQ\",\"kyiv\":\"KBP\",\"lisbon\":\"LIS\",\"san francisco\":\"SFO\",\"los angeles\":\"LAX\",\"chicago\":\"ORD\",\"toronto\":\"YYZ\",\"amsterdam\":\"AMS\",\"berlin\":\"BER\",\"madrid\":\"MAD\",\"istanbul\":\"IST\",\"doha\":\"DOH\",\"hong kong\":\"HKG\",\"seoul\":\"ICN\",\"bengaluru\":\"BLR\",\"bangalore\":\"BLR\",\"hyderabad\":\"HYD\",\"chennai\":\"MAA\",\"kolkata\":\"CCU\",\"goa\":\"GOI\"}; const res=(c)=>M[String(c ?? '').toLowerCase().trim()]||String(c ?? '').toUpperCase().slice(0,3); return res(r.origin); })() }}&arr_iata={{ (() => { const r = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json; const M = {\"tokyo\":\"NRT\",\"paris\":\"CDG\",\"london\":\"LHR\",\"new york\":\"JFK\",\"nyc\":\"JFK\",\"rome\":\"FCO\",\"barcelona\":\"BCN\",\"dubai\":\"DXB\",\"singapore\":\"SIN\",\"sydney\":\"SYD\",\"bangkok\":\"BKK\",\"mumbai\":\"BOM\",\"bombay\":\"BOM\",\"delhi\":\"DEL\",\"new delhi\":\"DEL\",\"amritsar\":\"ATQ\",\"kyiv\":\"KBP\",\"lisbon\":\"LIS\",\"san francisco\":\"SFO\",\"los angeles\":\"LAX\",\"chicago\":\"ORD\",\"toronto\":\"YYZ\",\"amsterdam\":\"AMS\",\"berlin\":\"BER\",\"madrid\":\"MAD\",\"istanbul\":\"IST\",\"doha\":\"DOH\",\"hong kong\":\"HKG\",\"seoul\":\"ICN\",\"bengaluru\":\"BLR\",\"bangalore\":\"BLR\",\"hyderabad\":\"HYD\",\"chennai\":\"MAA\",\"kolkata\":\"CCU\",\"goa\":\"GOI\"}; const res=(c)=>M[String(c ?? '').toLowerCase().trim()]||String(c ?? '').toUpperCase().slice(0,3); return res(r.destination); })() }}&limit=25",
+        "authentication": "none",
+        "sendHeaders": false,
+        "sendBody": false,
+        "options": {
+          "timeout": 60000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "http-fl",
+      "name": "Aviationstack HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -420,
+        0
+      ],
+      "credentials": {},
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json;\nconst origin = r.origin ?? ''; const destination = r.destination ?? '';\nconst currency = 'usd';\nconst wantDate = (r.travel_dates ?? {}).start || '';\nlet rows = [];\ntry { const items = $('Aviationstack HTTP').all().map(i => i.json ?? {}); for (const it of items) { if (Array.isArray(it.data)) rows = rows.concat(it.data); } } catch (e) { rows = []; }\nconst hoursBetween = (a, b) => { const t1 = Date.parse(a), t2 = Date.parse(b); if (!Number.isFinite(t1) || !Number.isFinite(t2)) return 0; let h = (t2 - t1) / 3600000; if (h < 0) h += 24; return h; };\nconst estFare = (h) => { if (!(h > 0)) h = 3; return Math.round(45 + 62 * h); };\nconst seen = new Set(); const offers = [];\nfor (const f of rows) {\n  const fl = f.flight ?? {}; const al = f.airline ?? {}; const dep = f.departure ?? {}; const arr = f.arrival ?? {};\n  const num = String(fl.iata ?? fl.number ?? '').trim(); const airline = String(al.name ?? '').trim();\n  if (!airline && !num) continue;\n  const key = (num || airline).toUpperCase(); if (seen.has(key)) continue; seen.add(key);\n  const h = hoursBetween(dep.scheduled, arr.scheduled); const price = estFare(h);\n  const dh = Math.floor(h); const dm = Math.round((h - dh) * 60);\n  offers.push({ price, airline, depart_date: wantDate, return_date: null, transfers: 0, flight_number: num, duration: h ? (dh + 'h ' + dm + 'm') : '', deep_link: 'https://www.google.com/travel/flights?q=Flights%20from%20' + encodeURIComponent(origin) + '%20to%20' + encodeURIComponent(destination) });\n}\noffers.sort((a, b) => a.price - b.price);\nconst top = offers.slice(0, 10);\nconst cheapest = top.length ? top[0].price : 0;\nconst note = top.length ? 'Real airlines, flight numbers & durations via Aviationstack live schedules. Fares are duration-based estimates (USD).' : 'No live Aviationstack flights found for this route (or monthly quota reached).';\nreturn [{ json: { generated_at: new Date().toISOString(), source: 'n8n:aviationstack', flights: { origin, destination, origin_iata: '', destination_iata: '', currency, cheapest_price: cheapest, offers: top, note } } }];"
+      },
+      "id": "norm-fl",
+      "name": "Code / Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-fl",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Aviationstack HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aviationstack HTTP": {
+      "main": [
+        [
+          {
+            "node": "Code / Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code / Normalize": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "versionId": "get_flights-v6-aviationstack",
+  "active": false
+}

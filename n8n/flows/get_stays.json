@@ -1,0 +1,130 @@
+{
+  "name": "Get Stays - Apify Hotels",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "get_stays",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-get_stays",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -760,
+        0
+      ],
+      "webhookId": "get_stays"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/johnvc~google-hotels-search-scraper/run-sync-get-dataset-items",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ (() => { const r = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json; const d = r.destination ?? 'Tokyo'; const td = r.travel_dates ?? {}; return JSON.stringify({ search_type: 'search', q: 'hotels in ' + d, check_in_date: td.start ?? '', check_out_date: td.end ?? '', adults: 2, currency: (r.budget_currency ?? 'USD'), max_pages: 1 }); })() }}",
+        "options": {
+          "timeout": 240000
+        },
+        "specifyBody": "json"
+      },
+      "id": "apify-http-stays",
+      "name": "Apify Run Sync HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -420,
+        0
+      ],
+      "credentials": {},
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const req = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json;\nconst destination = req.destination ?? '';\nlet items = []; try { items = $('Apify Run Sync HTTP').all().map(i => i.json ?? {}); } catch(e){ items = []; }\nlet props = [];\nfor (const it of items) { if (Array.isArray(it.properties)) props = props.concat(it.properties); else if (Array.isArray(it)) props = props.concat(it); }\nconst num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };\nconst hotels = props.map((p) => {\n  const rate = p.rate_per_night ?? {};\n  const gps = p.gps_coordinates ?? {};\n  const area = (Array.isArray(p.nearby_places) && p.nearby_places[0] && p.nearby_places[0].name) ? ('Near ' + p.nearby_places[0].name) : destination;\n  return {\n    name: String(p.name ?? 'Hotel'), area: String(area),\n    price_per_night_usd: num(rate.extracted_lowest ?? rate.extracted_before_taxes_fees ?? 0),\n    stars: num(p.extracted_hotel_class ?? 0), rating: num(p.overall_rating ?? 0),\n    lat: num(gps.latitude ?? 0), lng: num(gps.longitude ?? 0), hotel_id: String(p.property_token ?? ''),\n  };\n}).filter(h => h.price_per_night_usd > 0).sort((a,b) => a.price_per_night_usd - b.price_per_night_usd).slice(0, 12);\nreturn [{ json: { destination, generated_at: new Date().toISOString(), source: 'n8n:apify-hotels', hotels } }];"
+      },
+      "id": "code-norm",
+      "name": "Code / Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Apify Run Sync HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify Run Sync HTTP": {
+      "main": [
+        [
+          {
+            "node": "Code / Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code / Normalize": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "versionId": "get_stays-v2",
+  "active": false
+}

@@ -1,0 +1,133 @@
+{
+  "name": "Scrape Intel",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scrape_intel",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "7c1f5a2a-0d1b-4f7e-91c2-1a1d2b3c4d57",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -760,
+        0
+      ],
+      "webhookId": "scrape_intel"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/apify~rag-web-browser/run-sync-get-dataset-items",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ (() => { const req = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json; const destination = req.destination ?? 'Unknown destination'; const interests = Array.isArray(req.interests) ? req.interests.join(', ') : 'food, culture'; return JSON.stringify({ query: destination + ' travel guide: hidden gems, ' + interests + ', best neighborhoods and street food', maxResults: 3, outputFormats: ['markdown', 'text'] }); })() }}",
+        "options": {
+          "timeout": 240000
+        },
+        "specifyBody": "json"
+      },
+      "id": "8c2c3d4e-8888-4a88-8b88-888888888888",
+      "name": "Apify Run Sync HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -420,
+        0
+      ],
+      "credentials": {},
+      "notesInFlow": true,
+      "notes": "Uses placeholder actor compass~crawler-google-places. Swap ACTOR_ID for Reddit or TripAdvisor actors if preferred. Store APIFY_TOKEN in an HTTP Header Auth credential; the Authorization header shows the expected Bearer format.",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const request = $('Webhook Trigger').first().json.body ?? $('Webhook Trigger').first().json;\n\n// Guard webhook fields and Apify item shapes; actors differ, so keep only clean text.\nconst destination = request.destination ?? '';\nconst clean = (value) => String(value ?? '')\n  .replace(/<[^>]*>/g, ' ')\n  .replace(/[\\r\\n\\t]+/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nlet apifyNodeItems = []; try { apifyNodeItems = $('Apify Run Sync HTTP').all().map((item) => item.json ?? {}); } catch (e) { apifyNodeItems = []; }\nconst datasetItems = apifyNodeItems.flatMap((item) => {\n  if (Array.isArray(item)) return item;\n  if (Array.isArray(item.items)) return item.items;\n  if (Array.isArray(item.data)) return item.data;\n  return [item];\n}).filter((item) => item && Object.keys(item).length > 0);\n\nconst snippets = datasetItems.slice(0, 12).map((item, index) => {\n  const title = clean(item.title ?? item.name ?? item.placeName ?? item.locationName ?? `Result ${index + 1}`);\n  const rating = clean(item.rating ?? item.totalScore ?? item.stars ?? '');\n  const address = clean(item.address ?? item.neighborhood ?? item.area ?? item.city ?? '');\n  const review = clean(\n    item.text ?? item.reviewText ?? item.description ?? item.summary ??\n    item.popularReview ?? item.reviews?.[0]?.text ?? item.userReviews?.[0]?.text ?? ''\n  );\n  const bits = [];\n  if (rating) bits.push(`rating ${rating}`);\n  if (address) bits.push(address);\n  const meta = bits.length ? ` (${bits.join(' ? ')})` : '';\n  return `- **${title}**${meta}${review ? ` ? ${review}` : ''}`;\n});\n\nconst markdown = [\n  `## Local intel ? ${destination}`,\n  '',\n  '> Generated from Apify run-sync dataset items. Swap the actor ID for Reddit or TripAdvisor actors if preferred.',\n  '',\n  ...(snippets.length ? snippets : ['- No Apify items returned; configure the actor/token and retry.'])\n].join('\\n');\n\nreturn [{\n  json: {\n    destination,\n    generated_at: new Date().toISOString(),\n    source: 'n8n:apify',\n    intel_md: markdown,\n    events: []\n  }\n}];"
+      },
+      "id": "9c2c3d4e-9999-4a99-8b99-999999999999",
+      "name": "Code / Normalize Intel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "ac2c3d4e-aaaa-4aaa-8baa-aaaaaaaaaaaa",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Apify Run Sync HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify Run Sync HTTP": {
+      "main": [
+        [
+          {
+            "node": "Code / Normalize Intel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code / Normalize Intel": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2026-07-31T00:00:00.000Z",
+  "versionId": "scrape-intel-v1",
+  "active": false
+}

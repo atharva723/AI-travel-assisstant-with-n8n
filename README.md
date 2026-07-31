@@ -28,29 +28,32 @@ Browser (static HTML/CSS/JS)
         ├── Chat:      RAG (FAISS top-k over city guides) + SQLite memory
         ├── Itinerary: LangGraph → n8n gateway (get_dynamic_travel_intel)
         │              with in-process tool fallback (below)
-        └── Tools:     OpenTripMap · Geoapify · Hotellook · Travelpayouts
+        └── Tools:     OpenTripMap · Geoapify · Apify · Aviationstack
                        · Open-Meteo · Frankfurter · Ticketmaster
 ```
 
-**Itinerary pipeline — n8n gateway data-gathering, then plan + validate:**
+**Itinerary pipeline — n8n modular flows, then plan + validate:**
 
 ```
 gather → orchestrator → dynamic_intel → planner (LLM, day-by-day streaming) → validate
-                              │  primary:  POST N8N_TRAVEL_WEBHOOK_URL  (get_dynamic_travel_intel)
-                              └  fallback: run in-process tools concurrently (offline-capable)
+                              │  6 modular n8n flows, called concurrently:
+                              │    get_places · get_food · get_stays · get_flights
+                              │    · get_logistics · scrape_intel (Apify)
+                              └  per-flow fallback → in-process tool (offline-capable)
 ```
 
-- **n8n as a Tool Orchestration Gateway** — one webhook fans out (inside n8n) to
-  flights / hotels+places / a scraper / weather+FX, and returns one consolidated JSON.
-  See [`docs/n8n_workflow.md`](docs/n8n_workflow.md) and the importable skeleton
-  [`n8n/travel_intel_workflow.json`](n8n/travel_intel_workflow.json).
-- **Deterministic call** — the pipeline builds the params (destination, dates, budget,
-  interests, origin from `home_city`) and POSTs directly (timeout + exponential
-  backoff). The tool-calling JSON schema lives in `backend/agents/tool_schemas.py`.
-- **Automatic fallback** — when `N8N_ENABLED=false` or the webhook is unreachable,
-  `dynamic_intel` runs the in-process tools concurrently instead, so the app works
-  fully offline. n8n fills the *same* state keys the tools do, so the planner,
-  validator and frontend are unchanged.
+- **n8n as a Tool Orchestration Gateway** — each data domain is its **own n8n workflow
+  + webhook** under one base URL (`N8N_BASE_URL`). `dynamic_intel` calls the six
+  concurrently. See [`docs/n8n_workflow.md`](docs/n8n_workflow.md) and the importable
+  flows in [`n8n/flows/`](n8n/flows).
+- **Per-flow fallback** — if any flow's webhook is disabled/unreachable, **that one
+  domain** falls back to its in-process tool, so a missing n8n or a single broken flow
+  never sinks the plan. With `N8N_ENABLED=false` (default) everything runs on the
+  in-process tools — fully offline.
+- **Deterministic in the itinerary, LLM-routed in chat** — the itinerary needs every
+  domain each time (so it calls them directly), while the same flows are exposed as LLM
+  tools (`FLOW_TOOL_SCHEMAS`) for the chat concierge to choose between. n8n fills the
+  *same* state keys the tools do, so the planner, validator and frontend are unchanged.
 - **Loop-free** — validate runs once (checks budget/pace/dietary, computes the cost
   breakdown) and always approves.
 - **Flights** derive the origin from the user's saved `home_city` (memory) and are
@@ -73,8 +76,9 @@ gather → orchestrator → dynamic_intel → planner (LLM, day-by-day streaming
 |---|---|---|---|
 | Attractions/places | OpenTripMap | `OPENTRIPMAP_API_KEY` | ✅ |
 | Restaurants | Geoapify (OpenStreetMap) | `GEOAPIFY_API_KEY` | ✅ |
-| Hotels/lodging | Hotellook (Travelpayouts) | `TRAVELPAYOUTS_TOKEN` | ✅ |
-| Flights | Travelpayouts / Aviasales | `TRAVELPAYOUTS_TOKEN` | ✅ |
+| Hotels/lodging | Apify Google Hotels | `APIFY_TOKEN` | ✅ |
+| Flights | Aviationstack (live schedules; fares estimated) | `AVIATIONSTACK_KEY` | ✅ |
+| Scrape/enrichment | Apify rag-web-browser | `APIFY_TOKEN` | ✅ |
 | Events | Ticketmaster | `TICKETMASTER_API_KEY` | ✅ |
 | Weather | Open-Meteo | — (free) | ✅ |
 | Currency | Frankfurter | — (free) | endpoint only |
@@ -165,16 +169,17 @@ ai-travel-planner/
 │   ├── memory/                 # SQLite sessions + entity + summary memory
 │   └── agents/                 # itinerary pipeline
 │       ├── state.py            # shared state (agent_log uses an add-reducer)
-│       ├── tool_schemas.py     # get_dynamic_travel_intel function-calling schema
+│       ├── tool_schemas.py     # get_dynamic_travel_intel + per-flow tool schemas
 │       ├── orchestrator.py     # rule-based dispatch
-│       ├── intel.py            # dynamic_intel: n8n gateway + in-process fallback
+│       ├── intel.py            # dynamic_intel: 6 modular n8n flows + per-flow fallback
 │       ├── workers.py          # in-process tool-fetch workers (fallback)
 │       ├── weather_agent.py    # weather worker
 │       ├── planner_agent.py    # LLM day-by-day planner (grounded in live data)
 │       ├── validator.py        # one-shot checks + cost breakdown
 │       └── supervisor.py       # LangGraph graph + pipeline runner
-├── docs/n8n_workflow.md        # n8n workflow spec + samples/
-├── n8n/travel_intel_workflow.json  # importable n8n skeleton
+├── docs/n8n_workflow.md        # 6 modular n8n flows spec + samples/
+├── n8n/flows/                  # importable per-tool n8n workflows
+├── n8n/travel_intel_workflow.json  # (legacy) single aggregate workflow
 ├── frontend/                   # static HTML/CSS/JS (index, chat, itinerary)
 ├── data/knowledge_base/        # city guide markdown (chat RAG only)
 ├── vector_store/               # FAISS index (generated; git-ignored)
@@ -189,17 +194,17 @@ ai-travel-planner/
 ## 🔑 API Keys
 All keys are free-tier and optional (blank = that tool degrades gracefully). See
 `.env.example` for signup URLs:
-`OPENTRIPMAP_API_KEY`, `GEOAPIFY_API_KEY`, `TRAVELPAYOUTS_TOKEN` (+`_MARKER`),
+`OPENTRIPMAP_API_KEY`, `GEOAPIFY_API_KEY`, `APIFY_TOKEN`, `AVIATIONSTACK_KEY`,
 `TICKETMASTER_API_KEY`. Weather and currency need no key.
 
 Flights need an origin: set the user's home city in chat (e.g. "I live in Mumbai")
 and it is stored in memory and reused as the flight origin.
 
 ### n8n gateway (optional)
-To route itinerary data through n8n instead of the in-process tools, set
-`N8N_ENABLED=true` and `N8N_TRAVEL_WEBHOOK_URL=<your webhook>` in `.env`, then build
-the workflow from [`docs/n8n_workflow.md`](docs/n8n_workflow.md) (importable skeleton:
-[`n8n/travel_intel_workflow.json`](n8n/travel_intel_workflow.json)). Left disabled,
+To route itinerary data through n8n, set `N8N_ENABLED=true` and
+`N8N_BASE_URL=http://localhost:5678/webhook` in `.env`, then import the six modular
+flows from [`n8n/flows/`](n8n/flows) (spec: [`docs/n8n_workflow.md`](docs/n8n_workflow.md)).
+Left disabled,
 the pipeline uses the in-process tools and runs fully offline. The expected webhook
 response is documented and sampled in
 [`docs/samples/n8n_travel_intel.sample.json`](docs/samples/n8n_travel_intel.sample.json).
