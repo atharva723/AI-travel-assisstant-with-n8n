@@ -109,16 +109,32 @@
     sendBtn.disabled = true;
     const { bubble, bodyEl } = appendMessage("ai", "", true);
     let accumulated = "";
+    let disclaimerHtml = "";
 
     cancelStream = API.streamChat(text, history.slice(0, -1), {
+      onStatus(info) {
+        // Transient indicator: which live tools are being consulted.
+        const tools = (info.tools || []).join(" · ");
+        const dest  = info.destination ? ` for ${info.destination}` : "";
+        bodyEl.innerHTML = disclaimerHtml +
+          `<div class="live-tools-indicator">🔧 Consulting live tools${dest}: ${tools}…</div>`;
+        scrollToBottom();
+      },
+      onDisclaimer(info) {
+        disclaimerHtml = `<div class="fallback-disclaimer">${(info.text || "")
+          .replace(/</g, "&lt;")}</div>`;
+        bodyEl.innerHTML = disclaimerHtml +
+          (accumulated ? renderMarkdown(accumulated) : "");
+        scrollToBottom();
+      },
       onChunk(chunk) {
         accumulated += chunk;
-        bodyEl.innerHTML = renderMarkdown(accumulated) + '<span class="typing-cursor">▌</span>';
+        bodyEl.innerHTML = disclaimerHtml + renderMarkdown(accumulated) + '<span class="typing-cursor">▌</span>';
         scrollToBottom();
       },
       onDone() {
         // Remove cursor, finalise
-        bodyEl.innerHTML = renderMarkdown(accumulated);
+        bodyEl.innerHTML = disclaimerHtml + renderMarkdown(accumulated);
         history.push({ role: "assistant", content: accumulated });
         streaming  = false;
         sendBtn.disabled = false;
@@ -246,7 +262,9 @@
   // ── Cursor style ───────────────────────────────────────────────
   const style = document.createElement("style");
   style.textContent = `.typing-cursor { opacity: 0.7; animation: cursorBlink 0.8s step-end infinite; }
-@keyframes cursorBlink { 0%,100%{opacity:0.7} 50%{opacity:0} }`;
+@keyframes cursorBlink { 0%,100%{opacity:0.7} 50%{opacity:0} }
+.live-tools-indicator { font-size:0.85em; opacity:0.75; font-style:italic; display:flex; align-items:center; gap:6px; padding:2px 0; }
+.fallback-disclaimer { font-size:0.82em; background:rgba(220,140,60,0.12); border-left:3px solid rgba(220,140,60,0.6); color:inherit; padding:6px 10px; border-radius:6px; margin-bottom:8px; }`;
   document.head.appendChild(style);
 
   // ── Boot ──────────────────────────────────────────────────────

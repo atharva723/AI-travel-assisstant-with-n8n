@@ -69,9 +69,24 @@ async def _stays(state, body):
 
 
 async def _flights(state, body):
+    from backend.config import get_settings
+    from backend.cache.ttl_cache import get_cache
+
+    origin = str(body.get("origin") or "").strip().lower()
+    dest   = str(body.get("destination") or "").strip().lower()
+    start  = str((body.get("travel_dates") or {}).get("start") or "").strip()
+    cache_key = f"flights:{origin}:{dest}:{start}"
+    cache = await get_cache()
+
+    cached = await cache.get(cache_key)
+    if cached:
+        return {"flights_data": cached}, "n8n-cached"
+
     data = await _flow_json("get_flights", body)
     flights = dict((data or {}).get("flights") or {})
     if flights.get("offers"):
+        ttl = get_settings().flights_cache_ttl_s
+        await cache.set(cache_key, flights, ttl=ttl)
         return {"flights_data": flights}, "n8n"
     from backend.agents.workers import flights_worker
     out = await flights_worker(state)
@@ -146,8 +161,25 @@ async def dynamic_intel_node(state: ItineraryState) -> ItineraryState:
             merged["events_data"] = list(extra_events)
         sources[name] = src
 
-    n8n_count = sum(1 for v in sources.values() if v == "n8n")
+    n8n_count = sum(1 for v in sources.values() if v in ("n8n", "n8n-cached"))
     merged["intel_source"] = "n8n" if n8n_count else "in-process fallback"
+
+    # ── Tool transparency: surface which live tools ran vs fell back ───────────
+    _ICON = {"n8n": "live", "n8n-cached": "live (cached)", "fallback": "offline fallback",
+             "skip": "skipped", "error": "error"}
+    _LABEL = {"places": "Attractions", "food": "Restaurants", "stays": "Hotels",
+              "flights": "Flights", "logistics": "Weather/Events", "scrape": "Web intel"}
+    status_bits = [f"{_LABEL.get(n, n)}: {_ICON.get(sources.get(n, 'skip'), sources.get(n, ''))}"
+                   for n, _ in _DOMAINS]
+    logs.append(logline(agent, "live tools — " + " · ".join(status_bits)))
+    for name, _ in _DOMAINS:
+        if sources.get(name) == "fallback":
+            logs.append(logline(
+                agent,
+                f"⚠️ Live '{_LABEL.get(name, name)}' service is unavailable — "
+                f"showing a relevant offline result instead.",
+            ))
+
     logs.append(logline(
         agent,
         f"gathered — {len(merged['places_data'])} places, {len(merged['food_data'])} food, "

@@ -77,6 +77,14 @@ const API = (() => {
             if (line.startsWith("data: ")) {
               try {
                 const payload = JSON.parse(line.slice(6));
+                if (payload.type === "status") {
+                  callbacks.onStatus?.(payload);
+                  continue;
+                }
+                if (payload.type === "disclaimer") {
+                  callbacks.onDisclaimer?.(payload);
+                  continue;
+                }
                 if (payload.done) {
                   callbacks.onDone?.();
                   return;

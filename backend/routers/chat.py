@@ -33,6 +33,16 @@ from backend.limiter import limiter
 logger = structlog.get_logger(__name__)
 router = APIRouter()
 
+# Friendly labels for the "using live tools" UI indicator.
+_DOMAIN_UI = {
+    "places": "attractions",
+    "food": "restaurants",
+    "stays": "hotels",
+    "flights": "flights",
+    "logistics": "weather & events",
+    "scrape": "local web intel",
+}
+
 
 # ── Request models ─────────────────────────────────────────────────────────────
 
@@ -78,6 +88,48 @@ async def _sse_stream(
     })
     yield f": meta {meta}\n\n"
 
+    # ── Live-data routing (deterministic): destination + intent → n8n flows ────
+    live_context: str | None = None
+    if settings.chat_use_n8n:
+        try:
+            entities: dict = {}
+            try:
+                from backend.memory.session_store import get_session_store
+                store = await get_session_store()
+                entities = await store.get_entities(session_id) or {}
+            except Exception:
+                entities = {}
+
+            from backend.rag.live_router import detect_route, gather_live
+
+            route = await detect_route(message, entities)
+            if route.is_live:
+                # Tell the UI which live tools are being consulted (transient).
+                yield f"data: {json.dumps({'type': 'status', 'tools': [_DOMAIN_UI.get(d, d) for d in route.domains], 'destination': route.destination})}\n\n"
+
+                live = await gather_live(route.destination, route.domains, entities)
+                live_context = live.context_md or None
+
+                # Disclaimer when live data was served from the offline fallback.
+                if live.any_fallback:
+                    down = [
+                        _DOMAIN_UI.get(d, d)
+                        for d, s in live.sources.items() if s == "fallback"
+                    ]
+                    if live.all_fallback or not live_context:
+                        text = (
+                            "⚠️ Our live travel services are temporarily unavailable — "
+                            "here is a relevant answer from our offline knowledge instead."
+                        )
+                    else:
+                        text = (
+                            "⚠️ Some live services (" + ", ".join(down) + ") are down; "
+                            "those parts use offline estimates."
+                        )
+                    yield f"data: {json.dumps({'type': 'disclaimer', 'text': text})}\n\n"
+        except Exception as exc:
+            logger.warning("chat_live_route_failed", error=str(exc))
+
     # Collect full reply so we can save it to SQLite after the stream
     full_reply_parts: list[str] = []
 
@@ -88,6 +140,7 @@ async def _sse_stream(
             top_k=settings.retrieval_top_k,
             city_hint=city_hint,
             session_id=session_id,        # Phase 4: passes session to chain
+            live_context=live_context,
         ):
             full_reply_parts.append(chunk)
             payload = json.dumps({"content": chunk, "done": False})

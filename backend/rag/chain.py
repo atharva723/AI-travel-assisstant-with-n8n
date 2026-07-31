@@ -89,6 +89,7 @@ def _build_messages(
     current_date: str,
     user_profile: str,
     conversation_summary: Optional[str],
+    live_context: Optional[str] = None,
 ) -> list:
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
@@ -98,6 +99,13 @@ def _build_messages(
         current_date=current_date,
         user_profile=profile_line,
     )
+
+    # Prepend fresh live tool data (preferred over static knowledge base)
+    if live_context:
+        system_content += (
+            "\n\n=== LIVE DATA (fetched just now — prefer this over the knowledge "
+            "base; cite these real names/prices) ===\n" + live_context + "\n"
+        )
 
     # Append context from RAG
     if context:
@@ -151,6 +159,7 @@ class TravelRAGChain:
         top_k: int = 5,
         city_hint: Optional[str] = None,
         session_id: Optional[str] = None,
+        live_context: Optional[str] = None,
     ) -> AsyncIterator[str]:
         from datetime import datetime, timezone
         import traceback
@@ -222,7 +231,7 @@ class TravelRAGChain:
             logger.error("rag_retrieval_error", error=error_detail,
                          tb=traceback.format_exc()[-500:])
 
-        if error_detail:
+        if error_detail and not live_context:
             yield (
                 f"\n\n> ⚠️ RAG retrieval error: {error_detail}. "
                 "Responding from general training knowledge.\n\n"
@@ -236,6 +245,7 @@ class TravelRAGChain:
             current_date=current_date,
             user_profile=user_profile,
             conversation_summary=conv_summary,
+            live_context=live_context,
         )
 
         llm = self._build_llm()

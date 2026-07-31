@@ -6,14 +6,18 @@ HTML/CSS/JS frontend and orchestrates real-data travel tools.
 
 Two experiences:
 
-1. **Chat concierge** — streaming chat grounded in a curated city-guide knowledge
-   base (**RAG / FAISS**) plus your remembered preferences.
+1. **Chat concierge** — streaming chat that pulls **live data** through the n8n flows
+   (a deterministic destination + intent router), grounded on real attractions,
+   restaurants, hotels, flights and weather, with the curated city-guide **RAG / FAISS**
+   knowledge base as a clearly-marked fallback, plus your remembered preferences.
 2. **Itinerary builder** — a small **multi-agent** pipeline that gathers **live data**
    (attractions, restaurants, hotels, flights, weather) in parallel and composes a
    day-by-day plan.
 
-> **Hybrid data model:** the *chat* path uses RAG over local city guides; the
-> *itinerary* path uses live APIs (no markdown guides needed).
+> **Live-first, graceful fallback:** both the *chat* and *itinerary* paths prefer live
+> n8n data and fall back to in-process tools (or, for chat, the local RAG guides) when
+> the gateway is down — surfacing which tools ran and a disclaimer when an answer is
+> served from the offline fallback.
 
 ---
 
@@ -25,7 +29,7 @@ Browser (static HTML/CSS/JS)
         ▼
    FastAPI backend  ──►  Ollama (llama3.2 + nomic-embed-text)
         │
-        ├── Chat:      RAG (FAISS top-k over city guides) + SQLite memory
+        ├── Chat:      n8n live flows (router) → RAG fallback + SQLite memory
         ├── Itinerary: LangGraph → n8n gateway (get_dynamic_travel_intel)
         │              with in-process tool fallback (below)
         └── Tools:     OpenTripMap · Geoapify · Apify · Aviationstack
@@ -50,10 +54,19 @@ gather → orchestrator → dynamic_intel → planner (LLM, day-by-day streaming
   domain** falls back to its in-process tool, so a missing n8n or a single broken flow
   never sinks the plan. With `N8N_ENABLED=false` (default) everything runs on the
   in-process tools — fully offline.
-- **Deterministic in the itinerary, LLM-routed in chat** — the itinerary needs every
-  domain each time (so it calls them directly), while the same flows are exposed as LLM
-  tools (`FLOW_TOOL_SCHEMAS`) for the chat concierge to choose between. n8n fills the
-  *same* state keys the tools do, so the planner, validator and frontend are unchanged.
+- **Deterministic routing in both surfaces** — the itinerary needs every domain each
+  time (so it calls all six directly), while chat uses a **deterministic router**
+  (`backend/rag/live_router.py`): it detects the destination (session memory or a
+  geocoding-validated candidate — works for any city) and the intent (food / stays /
+  flights / weather / attractions), calls the matching flows, and grounds the LLM on the
+  result; RAG city guides are the marked fallback. n8n fills the *same* state keys the
+  tools do, so the planner, validator and frontend are unchanged.
+- **UI transparency** — while live tools run, the UI shows which ones are being
+  consulted; when an answer comes from the offline fallback (gateway down), a disclaimer
+  is shown. Chat surfaces this via `status`/`disclaimer` SSE frames; the itinerary via
+  its live agent-log stream.
+- **Flights are cached** — Aviationstack's free tier is 100 req/month, so `get_flights`
+  results are cached (`flights_cache_ttl_s`, default 24h) and shared by chat + itinerary.
 - **Loop-free** — validate runs once (checks budget/pace/dietary, computes the cost
   breakdown) and always approves.
 - **Flights** derive the origin from the user's saved `home_city` (memory) and are

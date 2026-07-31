@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     n8n_max_retries: int = Field(default=3, ge=1, le=6, description="Max attempts per n8n flow call")
     # Back-compat: a single aggregate webhook (used only if n8n_base_url is unset).
     n8n_travel_webhook_url: str = Field(default="", description="(legacy) single aggregate webhook URL")
+    # Flights come from Aviationstack (100 req/month free tier) — cache hard to
+    # protect the quota. Shared by the itinerary pipeline and the chat router.
+    flights_cache_ttl_s: int = Field(default=86400, ge=60, description="TTL for cached get_flights results (seconds)")
+    # Let /chat gather live n8n data via the deterministic router. Defaults to n8n_enabled.
+    chat_use_n8n: bool = Field(default=True, description="Enable n8n live-data routing in the chat concierge")
 
     # ── Vector Store (Phase 2) ────────────────────────────────────────────────
     faiss_index_path: str = "vector_store/travel.index"

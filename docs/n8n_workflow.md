@@ -15,12 +15,22 @@ listed credential, activate, and the backend will use them.
   response onto the itinerary state. If a flow's webhook is disabled/unreachable,
   **that one domain falls back to its in-process tool** — a missing n8n or a single
   broken flow never sinks the plan.
-- **Chat** (planned): the same six flows are exposed as LLM tools
-  (`FLOW_TOOL_SCHEMAS` in `backend/agents/tool_schemas.py`) so llama3.2 can pick the
-  right one(s) for a question — the reliable regime for a small model (few, distinct
-  tools).
+- **Chat** (`/chat`): a **deterministic router** (`backend/rag/live_router.py`) detects
+  the destination (session memory, else a geocoding-validated candidate — any city) and
+  the intent (food / stays / flights / weather / events / attractions), calls the
+  matching flows concurrently (reusing the itinerary domain functions, so it shares the
+  flights cache + graceful fallback), and grounds llama3.2 on the live result. The
+  curated RAG city guides are the **marked fallback**. The endpoint emits `status`
+  (tools in use) and `disclaimer` (served from offline fallback) SSE frames.
+  `FLOW_TOOL_SCHEMAS` remains available for future LLM tool-binding.
+- **Flights caching**: `get_flights` (Aviationstack, 100 req/month free) results are
+  cached via the in-memory TTL cache (`flights_cache_ttl_s`, default 24h), shared by
+  chat + itinerary, so the quota is protected. On a cache hit the domain source is
+  reported as `n8n-cached`.
 - **Config**: set `N8N_ENABLED=true` and `N8N_BASE_URL=http://localhost:5678/webhook`
-  in `.env`. Leave disabled to run fully offline on the in-process tools.
+  (this repo uses `:5679` when running n8n in Docker alongside a local n8n). Set
+  `CHAT_USE_N8N=false` to keep chat on RAG-only. Leave n8n disabled to run fully
+  offline on the in-process tools.
 
 ## Shared request body (every flow)
 
