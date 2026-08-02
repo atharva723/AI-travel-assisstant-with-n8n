@@ -65,8 +65,15 @@ gather → orchestrator → dynamic_intel → planner (LLM, day-by-day streaming
   consulted; when an answer comes from the offline fallback (gateway down), a disclaimer
   is shown. Chat surfaces this via `status`/`disclaimer` SSE frames; the itinerary via
   its live agent-log stream.
-- **Flights are cached** — Aviationstack's free tier is 100 req/month, so `get_flights`
-  results are cached (`flights_cache_ttl_s`, default 24h) and shared by chat + itinerary.
+- **Flow results are cached** — every flow's non-empty result is cached in the in-memory
+  TTL cache (keyed by flow + destination + dates + interests), shared by chat + itinerary,
+  so repeated requests don't re-hit the providers. Flights use `flights_cache_ttl_s`
+  (default 24h; Aviationstack's free tier is 100 req/month); other flows use
+  `n8n_cache_ttl_s` (default 6h). Empty/failed responses aren't cached.
+- **No fabricated data** — when live data is unavailable (gateway down *and* the
+  in-process tool has no key/connectivity), tools return an **honest empty result** and
+  the UI shows a "service unavailable" disclaimer, rather than inventing fake
+  places/hotels/restaurants.
 - **Loop-free** — validate runs once (checks budget/pace/dietary, computes the cost
   breakdown) and always approves.
 - **Flights** derive the origin from the user's saved `home_city` (memory) and are
@@ -178,7 +185,7 @@ ai-travel-planner/
 │   ├── rag/                    # chat RAG: ingest.py, retriever.py (FAISS), chain.py
 │   ├── tools/                  # live-data tools (places, restaurants, hotels,
 │   │                           #   flights, weather, currency, events)
-│   ├── integrations/           # n8n gateway: n8n_client.py, n8n_mock.py
+│   ├── integrations/           # n8n gateway: n8n_client.py
 │   ├── memory/                 # SQLite sessions + entity + summary memory
 │   └── agents/                 # itinerary pipeline
 │       ├── state.py            # shared state (agent_log uses an add-reducer)

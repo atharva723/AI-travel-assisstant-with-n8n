@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # Flights come from Aviationstack (100 req/month free tier) — cache hard to
     # protect the quota. Shared by the itinerary pipeline and the chat router.
     flights_cache_ttl_s: int = Field(default=86400, ge=60, description="TTL for cached get_flights results (seconds)")
+    # General TTL for the other n8n flow results (places/food/stays/logistics/scrape),
+    # so repeated identical requests don't re-hit Apify/Geoapify/OpenTripMap quotas.
+    n8n_cache_ttl_s: int = Field(default=21600, ge=60, description="TTL for cached non-flight n8n flow results (seconds)")
     # Let /chat gather live n8n data via the deterministic router. Defaults to n8n_enabled.
     chat_use_n8n: bool = Field(default=True, description="Enable n8n live-data routing in the chat concierge")
 

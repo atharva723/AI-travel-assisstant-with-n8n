@@ -23,10 +23,13 @@ listed credential, activate, and the backend will use them.
   curated RAG city guides are the **marked fallback**. The endpoint emits `status`
   (tools in use) and `disclaimer` (served from offline fallback) SSE frames.
   `FLOW_TOOL_SCHEMAS` remains available for future LLM tool-binding.
-- **Flights caching**: `get_flights` (Aviationstack, 100 req/month free) results are
-  cached via the in-memory TTL cache (`flights_cache_ttl_s`, default 24h), shared by
-  chat + itinerary, so the quota is protected. On a cache hit the domain source is
-  reported as `n8n-cached`.
+- **Flow caching**: every flow's non-empty result is cached in the in-memory TTL cache
+  keyed by flow + destination + dates + interests, so repeated identical requests don't
+  re-hit the providers. Flights use `flights_cache_ttl_s` (default 24h, protects the
+  Aviationstack 100 req/month quota); the other flows use `n8n_cache_ttl_s` (default 6h,
+  protects Apify/Geoapify/OpenTripMap). Empty/failed responses are **not** cached (so a
+  later good call can still succeed). A cache hit reports the domain source as
+  `n8n-cached`.
 - **Config**: set `N8N_ENABLED=true` and `N8N_BASE_URL=http://localhost:5678/webhook`
   (this repo uses `:5679` when running n8n in Docker alongside a local n8n). Set
   `CHAT_USE_N8N=false` to keep chat on RAG-only. Leave n8n disabled to run fully
@@ -102,11 +105,11 @@ curl -X POST http://localhost:5678/webhook/get_places \
 ## Offline / no credentials
 
 With `N8N_ENABLED=false` (default) the backend never calls n8n — each domain uses its
-in-process tool, and those degrade to estimated data when their own API keys are
-absent. So the app always produces an itinerary. The canonical aggregate response
-contract is also captured in
-[`docs/samples/n8n_travel_intel.sample.json`](samples/n8n_travel_intel.sample.json)
-and `backend/integrations/n8n_mock.py`.
+in-process tool. When a tool's own API key is absent or the provider is unreachable it
+returns an **honest empty result** (no fabricated data) and the app surfaces a
+"service unavailable" disclaimer, rather than inventing fake places/hotels. The
+aggregate response contract is captured in
+[`docs/samples/n8n_travel_intel.sample.json`](samples/n8n_travel_intel.sample.json).
 
 > The earlier single-webhook workflow (`n8n/travel_intel_workflow.json`) remains as a
 > legacy all-in-one alternative; the modular flows above are the current design.

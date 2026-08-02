@@ -6,7 +6,7 @@ Attractions and places via OpenTripMap API.
   • Search by city + optional traveller interests
   • Enriches top results with descriptions when available
   • Cached 24 hours
-  • Graceful estimated fallback when API key is not configured
+  • Returns an honest empty result (no fabricated data) when the key is missing/unreachable
 
 API docs: https://opentripmap.io/docs
 """
@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from backend.tools.base import BaseTravelTool, ToolResult, geocode_city
 
 
-FALLBACK_SOURCE = "estimated (add OPENTRIPMAP_API_KEY for live places)"
+UNAVAILABLE_SOURCE = "unavailable (no live places — OpenTripMap key missing or API unreachable)"
 
 _DEFAULT_KINDS = "interesting_places,cultural,historic,architecture,museums,natural,amusements"
 
@@ -186,49 +186,16 @@ class PlacesTool(BaseTravelTool):
         )
 
     def _fallback(self, city: str, lat: float = 0.0, lng: float = 0.0) -> ToolResult:
-        places = [
-            Attraction(
-                name=f"{city} Historic Centre",
-                category="attraction",
-                area=f"Central {city}",
-                lat=lat,
-                lng=lng,
-                description=f"Estimated sightseeing area for first-time visitors to {city}.",
-                est_cost_usd=0.0,
-                duration_hours=1.5,
-                xid="estimated_historic_centre",
-            ),
-            Attraction(
-                name=f"{city} City Museum",
-                category="museum",
-                area=f"Central {city}",
-                lat=lat,
-                lng=lng,
-                description=f"Estimated museum stop; add an OpenTripMap key for live place details in {city}.",
-                est_cost_usd=0.0,
-                duration_hours=2.0,
-                xid="estimated_city_museum",
-            ),
-            Attraction(
-                name=f"{city} Public Park",
-                category="park",
-                area=f"Central {city}",
-                lat=lat,
-                lng=lng,
-                description=f"Estimated outdoor break near the main visitor areas of {city}.",
-                est_cost_usd=0.0,
-                duration_hours=1.0,
-                xid="estimated_public_park",
-            ),
-        ]
+        # No fabricated data: when live places are unavailable, return an empty
+        # result honestly. The caller surfaces a "service unavailable" disclaimer.
         return ToolResult.success(
             data=PlacesResult(
                 city=city,
-                total_found=len(places),
-                places=places,
+                total_found=0,
+                places=[],
                 generated_at=datetime.now(timezone.utc).isoformat(),
             ),
-            source=FALLBACK_SOURCE,
+            source=UNAVAILABLE_SOURCE,
             cached=False,
         )
 

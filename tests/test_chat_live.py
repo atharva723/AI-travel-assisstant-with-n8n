@@ -17,7 +17,7 @@ from backend.rag.live_router import detect_route, gather_live, _detect_intents
 async def test_flights_result_is_cached(monkeypatch):
     from backend.cache.ttl_cache import get_cache
     cache = await get_cache()
-    await cache.invalidate_prefix("flights:")
+    await cache.invalidate_prefix("intel:")
 
     calls = {"n": 0}
 
@@ -36,7 +36,71 @@ async def test_flights_result_is_cached(monkeypatch):
     assert calls["n"] == 1                # n8n hit only once
     assert r2[0]["flights_data"]["cheapest_price"] == 700
 
-    await cache.invalidate_prefix("flights:")
+    await cache.invalidate_prefix("intel:")
+
+
+async def test_all_flows_are_cached(monkeypatch):
+    """Every non-flight flow caches its non-empty result (protects Apify/Geoapify)."""
+    from backend.cache.ttl_cache import get_cache
+    cache = await get_cache()
+    await cache.invalidate_prefix("intel:")
+
+    calls = {"n": 0}
+
+    async def _flow(flow, body, **kw):
+        calls["n"] += 1
+        return {
+            "get_places": {"places": [{"name": "Senso-ji"}]},
+            "get_food": {"restaurants": [{"name": "Ichiran"}]},
+            "get_stays": {"hotels": [{"name": "Hotel A"}]},
+            "get_logistics": {"weather": [{"day_number": 1}], "events": []},
+            "scrape_intel": {"intel_md": "## tips"},
+        }.get(flow, {})
+
+    monkeypatch.setattr(n8n_client, "call_flow", _flow)
+    body = {"destination": "Tokyo", "travel_dates": {"start": "2026-04-10", "end": "2026-04-13"}, "interests": []}
+
+    for fn, first_src in [
+        (intel._places, "n8n"), (intel._food, "n8n"), (intel._stays, "n8n"),
+        (intel._logistics, "n8n"), (intel._scrape, "n8n"),
+    ]:
+        calls["n"] = 0
+        a = await fn({}, body)
+        b = await fn({}, body)
+        assert a[1] == first_src
+        assert b[1] == "n8n-cached", f"{fn.__name__} did not cache"
+        assert calls["n"] == 1, f"{fn.__name__} hit n8n twice"
+
+    await cache.invalidate_prefix("intel:")
+
+
+async def test_empty_flow_result_is_not_cached(monkeypatch):
+    """An empty n8n response must NOT be cached, so a later good call can succeed."""
+    from backend.cache.ttl_cache import get_cache
+    cache = await get_cache()
+    await cache.invalidate_prefix("intel:")
+
+    state = {
+        "destination": "Tokyo", "start_date": "2026-04-10", "end_date": "2026-04-13",
+        "preferences": {}, "user_entities": {},
+    }
+
+    async def _empty(flow, body, **kw):
+        return {"places": []}
+    monkeypatch.setattr(n8n_client, "call_flow", _empty)
+
+    import backend.agents.workers as W
+    async def _pw(s): return {"places_data": [{"name": "FallbackShrine"}]}
+    monkeypatch.setattr(W, "places_worker", _pw)
+
+    body = {"destination": "Tokyo", "travel_dates": {"start": "2026-04-10", "end": "2026-04-13"}, "interests": []}
+    out, src = await intel._places(state, body)
+    assert src == "fallback"
+    assert out["places_data"][0]["name"] == "FallbackShrine"
+    # nothing cached for this key
+    assert await cache.get(intel._cache_key("get_places", body)) is None
+
+    await cache.invalidate_prefix("intel:")
 
 
 # ── Intent detection (whole-word, no substring false positives) ───────────────

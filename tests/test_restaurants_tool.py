@@ -90,7 +90,8 @@ async def test_restaurants_tool_blank_key_graceful(monkeypatch):
 
     result = await tool.run(city="Paris")
 
+    # No fabricated data — honest empty result.
     assert result.ok is True
-    assert result.source == "estimated (add GEOAPIFY_API_KEY for live restaurants)"
+    assert result.source == "unavailable (no live restaurants — GEOAPIFY_API_KEY missing or API unreachable)"
     assert result.data.city == "Paris"
-    assert len(result.data.restaurants) > 0
+    assert result.data.restaurants == []

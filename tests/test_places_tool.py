@@ -4,7 +4,7 @@ import pytest
 
 import backend.tools.places_tool as places_module
 from backend.config import get_settings
-from backend.tools.places_tool import Attraction, FALLBACK_SOURCE, PlacesTool
+from backend.tools.places_tool import Attraction, UNAVAILABLE_SOURCE, PlacesTool
 
 
 @pytest.mark.asyncio
@@ -85,7 +85,7 @@ async def test_places_tool_parses_opentripmap(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_places_tool_blank_key_graceful(monkeypatch):
+async def test_places_tool_blank_key_returns_empty(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "opentripmap_api_key", "")
 
@@ -97,8 +97,9 @@ async def test_places_tool_blank_key_graceful(monkeypatch):
 
     result = await tool.run(city="Tokyo")
 
+    # No fabricated data — honest empty result.
     assert result.ok is True
-    assert result.source == FALLBACK_SOURCE
+    assert result.source == UNAVAILABLE_SOURCE
     assert result.data.city == "Tokyo"
-    assert result.data.total_found == len(result.data.places)
-    assert result.data.places
+    assert result.data.total_found == 0
+    assert result.data.places == []

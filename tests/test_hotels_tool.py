@@ -71,7 +71,7 @@ async def test_hotellook_json_parses_and_sorts(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_blank_token_returns_estimated_hotels(monkeypatch):
+async def test_blank_token_returns_empty(monkeypatch):
     monkeypatch.setattr(hotels_module, "get_settings", lambda: _settings(token=""))
     tool = HotelsTool()
 
@@ -88,8 +88,8 @@ async def test_blank_token_returns_estimated_hotels(monkeypatch):
         max_price_usd=75,
     )
 
+    # No fabricated data — honest empty result.
     assert result.ok is True
     assert result.source == ESTIMATED_SOURCE
-    assert result.data.hotels
-    assert all(hotel.price_per_night_usd <= 75 for hotel in result.data.hotels)
-    assert all("Tokyo" in hotel.name for hotel in result.data.hotels)
+    assert result.data.total_found == 0
+    assert result.data.hotels == []

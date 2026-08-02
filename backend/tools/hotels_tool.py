@@ -6,7 +6,7 @@ Hotels and lodging via Hotellook / Travelpayouts.
   • Resolves a destination through Hotellook lookup, then reads cached prices
   • Normalises lodging data into the planner accommodation schema
   • Cached 1 hour
-  • Graceful estimated fallback when token/API is unavailable
+  • Returns an honest empty result (no fabricated data) when token/API is unavailable
 
 API docs: https://support.travelpayouts.com/hc/en-us/categories/360002393672-API-and-data
 """
@@ -23,7 +23,7 @@ from backend.config import get_settings
 from backend.tools.base import BaseTravelTool, ToolResult
 
 HOTELLOOK_ENGINE_URL = "https://engine.hotellook.com/api/v2"
-ESTIMATED_SOURCE = "estimated (add TRAVELPAYOUTS_TOKEN for live hotels)"
+ESTIMATED_SOURCE = "unavailable (no live hotels — TRAVELPAYOUTS_TOKEN missing or API unreachable)"
 
 _VALID_TIERS = {"budget", "mid", "luxury"}
 _TOKEN_PLACEHOLDERS = {
@@ -235,50 +235,20 @@ class HotelsTool(BaseTravelTool):
         return hotels[: req.limit]
 
     def _estimated_fallback(self, req: HotelsRequest) -> ToolResult:
-        hotels = self._estimated_hotels(req)
+        # No fabricated data: return an honest empty result when live hotel data
+        # is unavailable. The caller surfaces a "service unavailable" disclaimer.
         return ToolResult.success(
             data=HotelsResult(
                 city=req.city,
                 check_in=req.check_in.isoformat(),
                 check_out=req.check_out.isoformat(),
-                total_found=len(hotels),
-                hotels=hotels,
+                total_found=0,
+                hotels=[],
                 generated_at=datetime.now(timezone.utc).isoformat(),
             ),
             source=ESTIMATED_SOURCE,
             cached=False,
         )
-
-    def _estimated_hotels(self, req: HotelsRequest) -> list[Hotel]:
-        tier_profiles = {
-            "budget": {"base": 55.0, "stars": 2.0, "rating": 7.7, "names": ["Budget Hotel", "City Inn", "Guesthouse"]},
-            "mid": {"base": 125.0, "stars": 3.5, "rating": 8.4, "names": ["Central Hotel", "Boutique Stay", "Garden Hotel"]},
-            "luxury": {"base": 320.0, "stars": 5.0, "rating": 9.1, "names": ["Grand Hotel", "Palace Hotel", "Luxury Suites"]},
-        }
-        profile = tier_profiles.get(req.tier, tier_profiles["mid"])
-        base_price = float(req.max_price_usd) * 0.75 if req.max_price_usd else float(profile["base"])
-        multipliers = [0.85, 1.0, 1.15]
-
-        hotels: list[Hotel] = []
-        for index, multiplier in enumerate(multipliers):
-            price = round(max(1.0, base_price * multiplier), 2)
-            if req.max_price_usd is not None:
-                price = min(price, float(req.max_price_usd))
-
-            names = profile["names"]
-            hotels.append(Hotel(
-                name=f"{req.city} {names[index]}",
-                area=["City Centre", "Downtown", "Near Transit"][index],
-                price_per_night_usd=price,
-                stars=float(profile["stars"]),
-                rating=round(float(profile["rating"]) + (index * 0.1), 1),
-                lat=0.0,
-                lng=0.0,
-                hotel_id=f"estimated_{req.city.lower().replace(' ', '_')}_{index + 1}",
-            ))
-
-        hotels.sort(key=lambda hotel: hotel.price_per_night_usd)
-        return hotels[: req.limit]
 
     @staticmethod
     def _engine_url(configured_url: str) -> str:

@@ -6,7 +6,7 @@ Restaurants via Geoapify Places API.
   • Search by city + optional cuisine, dietary tags, and price level
   • Normalises restaurant data into a consistent schema
   • Cached 2 hours (restaurant listings change but not minute-to-minute)
-  • Graceful estimated fallback when API key is not configured or requests fail
+  • Returns an honest empty result (no fabricated data) when the key is missing/unreachable
 
 API docs: https://apidocs.geoapify.com/docs/places/
 """
@@ -226,44 +226,16 @@ class RestaurantsTool(BaseTravelTool):
         return restaurants
 
     def _estimated_fallback(self, req: RestaurantsRequest) -> ToolResult:
-        cuisine = (req.cuisine or "local").title()
-        requested_tags = list(req.dietary)
-        price_level = req.price_level or 2
-        restaurants = [
-            Restaurant(
-                name=f"Popular {cuisine} Restaurant",
-                cuisine=cuisine,
-                area=f"Central {req.city}",
-                lat=0.0,
-                lng=0.0,
-                price_level=price_level,
-                est_cost_usd=_PRICE_ESTIMATES_USD.get(price_level, 25.0),
-                rating=0.0,
-                dietary_tags=requested_tags,
-                fsq_id="",
-            ),
-            Restaurant(
-                name=f"{req.city} Neighborhood Bistro",
-                cuisine="Local",
-                area=req.city,
-                lat=0.0,
-                lng=0.0,
-                price_level=min(price_level + 1, 4),
-                est_cost_usd=_PRICE_ESTIMATES_USD.get(min(price_level + 1, 4), 25.0),
-                rating=0.0,
-                dietary_tags=requested_tags,
-                fsq_id="",
-            ),
-        ][: min(req.limit, 2)]
-
+        # No fabricated data: return an honest empty result when live restaurant
+        # data is unavailable. The caller surfaces a "service unavailable" disclaimer.
         return ToolResult.success(
             data=RestaurantsResult(
                 city=req.city,
-                total_found=len(restaurants),
-                restaurants=restaurants,
+                total_found=0,
+                restaurants=[],
                 generated_at=datetime.now(timezone.utc).isoformat(),
             ),
-            source="estimated (add GEOAPIFY_API_KEY for live restaurants)",
+            source="unavailable (no live restaurants — GEOAPIFY_API_KEY missing or API unreachable)",
             cached=False,
         )
 
