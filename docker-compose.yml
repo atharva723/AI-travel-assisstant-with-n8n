@@ -1,0 +1,38 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# n8n Tool Orchestration Gateway for the AI Travel Planner.
+#
+# Runs n8n in Docker (the host may have a Node version n8n doesn't support) on
+# port 5679, so it can coexist with any local n8n on 5678. Provider API keys are
+# loaded from n8n/.env.n8n (git-ignored) — copy n8n/.env.n8n.example first.
+#
+#   docker compose up -d n8n        # start (auto-restarts on reboot)
+#   scripts/setup-n8n.ps1           # import + publish the 6 flows (first run)
+#   docker compose down             # stop (keeps the named volume + flows)
+#
+# The `restart: unless-stopped` policy keeps the gateway up across reboots, so the
+# itinerary/chat live tools stay available without manual restarts.
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n-travel
+    restart: unless-stopped
+    ports:
+      - "5679:5678"
+    env_file:
+      - ./n8n/.env.n8n
+    environment:
+      # Operational flags (not secrets). Env access is required so flow HTTP
+      # nodes can read provider keys via {{ $env.KEY }}.
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      WEBHOOK_URL: "http://localhost:5679/"
+      GENERIC_TIMEZONE: "Asia/Kolkata"
+    volumes:
+      - n8n_travel_data:/home/node/.n8n
+      # The importable flow JSONs are mounted read-only for scripts/setup-n8n.ps1.
+      - ./n8n/flows:/flows:ro
+
+volumes:
+  n8n_travel_data:

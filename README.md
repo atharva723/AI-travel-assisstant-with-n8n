@@ -133,7 +133,8 @@ pip install -r requirements.txt
 ```bash
 cp .env.example .env
 # Fill in the free-tier keys you want (see .env.example for signup URLs).
-# The app runs with zero keys — those tools just return estimated data.
+# The app runs with zero keys — tools with a missing key return an honest empty
+# result (no fabricated data) and the UI shows a "service unavailable" note.
 ```
 
 ### 4 — Build the chat RAG index (one-time; rerun when guides change)
@@ -142,10 +143,31 @@ python -m backend.rag.ingest
 ```
 
 ### 5 — Run
+
+**One command (Windows PowerShell)** — starts Ollama + n8n gateway + backend:
+```powershell
+scripts\start.ps1
+```
+It starts Ollama if needed, brings up the n8n gateway in Docker (auto-importing the
+6 flows on first run), then launches the backend. Ctrl+C stops the backend;
+`scripts\stop.ps1` stops the gateway.
+
+**Or run the backend directly** (n8n optional — see below):
 ```bash
 uvicorn backend.main:app --reload --port 8000
 ```
 Open **http://localhost:8000** — the backend serves the frontend (single origin, no CORS setup).
+
+### n8n gateway (for live hotels + flights)
+Hotels (Apify) and flights (Aviationstack) are served by the n8n gateway. It runs in
+Docker on port **5679** (so it coexists with any local n8n on 5678):
+```powershell
+copy n8n\.env.n8n.example n8n\.env.n8n   # then fill in your keys
+scripts\setup-n8n.ps1                    # one-time: import + activate the 6 flows
+docker compose up -d n8n                 # start it (auto-restarts on reboot)
+```
+With the gateway down the app still works — those domains degrade to the in-process
+fallback (which is empty for hotels/flights unless `TRAVELPAYOUTS_TOKEN` is set).
 
 ---
 
@@ -199,6 +221,8 @@ ai-travel-planner/
 │       └── supervisor.py       # LangGraph graph + pipeline runner
 ├── docs/n8n_workflow.md        # 6 modular n8n flows spec
 ├── n8n/flows/                  # importable per-tool n8n workflows
+├── docker-compose.yml          # n8n gateway (Docker, port 5679, auto-restart)
+├── scripts/                    # start.ps1 / stop.ps1 / setup-n8n.ps1
 ├── frontend/                   # static HTML/CSS/JS (index, chat, itinerary)
 ├── data/knowledge_base/        # city guide markdown (chat RAG only)
 ├── vector_store/               # FAISS index (generated; git-ignored)

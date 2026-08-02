@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     environment: Literal["development", "staging", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     backend_url: str = "http://localhost:8000"
-    frontend_url: str = "http://localhost:8501"
+    # The static frontend is served same-origin by FastAPI (see main.py StaticFiles mount).
+    frontend_url: str = "http://localhost:8000"
 
     # ── Ollama / LLM ──────────────────────────────────────────────────────────
     ollama_base_url: str = "http://localhost:11434"
@@ -108,10 +109,13 @@ class Settings(BaseSettings):
     rate_limit_itinerary: str = "10/minute"
 
     # ── CORS ──────────────────────────────────────────────────────────────────
+    # The frontend is normally served same-origin by FastAPI on :8000 (no CORS
+    # needed). These origins cover opening the frontend via VS Code Live Server or
+    # another dev server, plus local file access.
     cors_origins: list[str] = [
-        # Streamlit (Phase 1-4)
-        "http://localhost:8501",
-        "http://127.0.0.1:8501",
+        # HTML frontend served by FastAPI (same origin)
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
         # HTML frontend — Live Server (VS Code default port)
         "http://localhost:5500",
         "http://127.0.0.1:5500",
