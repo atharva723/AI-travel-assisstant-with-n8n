@@ -197,9 +197,8 @@ ai-travel-planner/
 │       ├── planner_agent.py    # LLM day-by-day planner (grounded in live data)
 │       ├── validator.py        # one-shot checks + cost breakdown
 │       └── supervisor.py       # LangGraph graph + pipeline runner
-├── docs/n8n_workflow.md        # 6 modular n8n flows spec + samples/
+├── docs/n8n_workflow.md        # 6 modular n8n flows spec
 ├── n8n/flows/                  # importable per-tool n8n workflows
-├── n8n/travel_intel_workflow.json  # (legacy) single aggregate workflow
 ├── frontend/                   # static HTML/CSS/JS (index, chat, itinerary)
 ├── data/knowledge_base/        # city guide markdown (chat RAG only)
 ├── vector_store/               # FAISS index (generated; git-ignored)
@@ -224,10 +223,9 @@ and it is stored in memory and reused as the flight origin.
 To route itinerary data through n8n, set `N8N_ENABLED=true` and
 `N8N_BASE_URL=http://localhost:5678/webhook` in `.env`, then import the six modular
 flows from [`n8n/flows/`](n8n/flows) (spec: [`docs/n8n_workflow.md`](docs/n8n_workflow.md)).
-Left disabled,
-the pipeline uses the in-process tools and runs fully offline. The expected webhook
-response is documented and sampled in
-[`docs/samples/n8n_travel_intel.sample.json`](docs/samples/n8n_travel_intel.sample.json).
+Left disabled, the pipeline uses the in-process tools and runs fully offline. Each flow's
+response mirrors the matching `backend/tools/` dataclass, so the planner/validator are
+unchanged whether data comes from n8n or the in-process fallback.
 
 ---
 

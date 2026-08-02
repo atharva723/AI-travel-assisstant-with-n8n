@@ -63,8 +63,9 @@ Read inside a flow via `$('Webhook Trigger').first().json.body ?? $('Webhook Tri
 | `scrape_intel` | **Apify** run-sync | `intel_md`, `events[]` | `intel_md` (+ events) | Apify token (Bearer) |
 
 Each flow returns `destination`, `generated_at`, `source`, plus its data key(s). Item
-field names must match [`docs/samples/n8n_travel_intel.sample.json`](samples/n8n_travel_intel.sample.json)
-(e.g. a place = `{name, category, area, lat, lng, description, est_cost_usd, duration_hours, xid}`).
+field names must match the in-process tool dataclasses in `backend/tools/` (e.g. a
+place = `{name, category, area, lat, lng, description, est_cost_usd, duration_hours, xid}`),
+so the planner/validator need no changes whether data comes from n8n or the fallback.
 
 ## Per-flow node structure
 
@@ -107,9 +108,6 @@ curl -X POST http://localhost:5678/webhook/get_places \
 With `N8N_ENABLED=false` (default) the backend never calls n8n — each domain uses its
 in-process tool. When a tool's own API key is absent or the provider is unreachable it
 returns an **honest empty result** (no fabricated data) and the app surfaces a
-"service unavailable" disclaimer, rather than inventing fake places/hotels. The
-aggregate response contract is captured in
-[`docs/samples/n8n_travel_intel.sample.json`](samples/n8n_travel_intel.sample.json).
-
-> The earlier single-webhook workflow (`n8n/travel_intel_workflow.json`) remains as a
-> legacy all-in-one alternative; the modular flows above are the current design.
+"service unavailable" disclaimer, rather than inventing fake places/hotels. Each flow's
+response mirrors the matching `backend/tools/` dataclass so the planner/validator are
+unchanged regardless of the data source.
